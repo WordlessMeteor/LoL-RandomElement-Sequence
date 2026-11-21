@@ -44,7 +44,7 @@ Sequence operation
 ```
 
 ## User Manual
-The program provides very detailed hints help users understand how to use its features. Some additional notes are listed below.
+The program provides very detailed hints to help users understand how to use its features. Some additional notes are listed below.
 ### 3/2: Counter snapshot -> PR clipboard
 1. Following this example, enter stat anvil sequence data and save it into a text file or a json file.
     - Timeline text: [Stat Anvil Sequence - Malphite.txt](example/v2/StatAnvilSequence-Malphite-en_US.txt)

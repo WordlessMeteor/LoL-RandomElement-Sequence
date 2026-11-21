@@ -211,16 +211,24 @@ def unicode2PSText(s: str) -> bytes:
     return b"\xfe\xff" + s.encode("utf-16-be").replace(b"\\", b"\\\\").replace(b"(", rb"\(").replace(b")", rb"\)")
 
 #第二部分：随机元素序列处理（Part 2: Random element sequence handling）
+class TransmuteTarget(TypedDict): #仅用于类型注释（Only used for type annotation）
+    tier: str #质变后的随机元素必须带有位阶（Transmuted random element must have a tier）
+    id: str
+    derivation: NotRequired["TransmuteTarget"] #质变是可以套娃的（Transmutation may be nested）
+
 class Option(TypedDict): #仅用于类型注释（Only used for type annotation）
     '''
     每个选择界面中的选项。<br>An option in a selection screen.
     '''
     tier: NotRequired[str] #在25.09版本，斗魂竞技场引入了萨科荣誉嘉宾，它会使得同一个强化符文选择界面中的位阶不同。当该字段未指定时，使用默认位阶（GoH Shaco was introduced in Patch 25.09, who makes the tier in the same selection screen different. When this field isn't specified, the default tier is used）
     id: str #选项识别码（Option identifier）
+    modifierId: NotRequired[str] #强化符文修饰（Augment modifier）
     upgrade: NotRequired[bool] #是否是升级选项。适用于25.09版本之后的斗魂竞技场（Whether this option is an upgrade. Applies to Arena after Patch 25.09）
     picked: NotRequired[bool] #是否选择该选项。同一个选择界面中只能选择一个选项（Whether this option is picked. Only one option can be picked in the same selection screen）
     rerolled: NotRequired[bool] #是否重随过该栏位。适用于海克斯大乱斗和25.09版本之后的斗魂竞技场（Whether this slot is rerolled. Applies to ARAM: Mayhem and Arena after Patch 25.09）
     value: NotRequired[float] #该选项的取值。适用于属性锻造器（The value of this option. Applies to stat anvil）
+    derivation: NotRequired[list[TransmuteTarget]] #该选项质变后的选项。适用于两个随机碎片和质变强化符文（Options transmuted from this option. Applies to Two Random Shards and transmute augments）
+    mutation: NotRequired[list[str]] #该选项的突变历史。适用于斗魂竞技场（Mutation history of this option. Applies to Arena）
     reroll: NotRequired[int] #该选项的剩余重随次数。适用于海克斯大乱斗和25.09版本之后的斗魂竞技场。当该字段未指定时，使用默认重随次数（The remaining reroll times of this option. Applies to ARAM: Mayhem and Arena after Patch 25.09. When this field isn't specified, the default reroll count is used）
 
 class Selection(TypedDict): #仅用于类型注释（Only used for type annotation）
@@ -419,7 +427,7 @@ class LoLRandomElementSequence:
         self.sequence.append(copy.deepcopy(self.counter))
     
     @classmethod
-    def verify_selection_record(cls, selection: Any, count_verify: int = 3) -> tuple[bool, str]:
+    def verify_selection_record(cls, selection: Any, count_verify: int = 0) -> tuple[bool, str]:
         '''
         检查一条选择记录是否合法。<br>Check whether a selection record is legal.
         
@@ -427,9 +435,9 @@ class LoLRandomElementSequence:
         
             相关要求见`increment`方法。<br>Refer to `increment` method for its requirements.
         :type selection: Selection
-        :param count_verify: 选项数量校验。当用户传入的选项数量不对时，该方法将不会执行任何操作。<br>Option number verification. When there's a wrong number of options passed into this method, no operation will be performed.
+        :param count_verify: 选项数量校验。当用户传入的选项数量不对时，该方法将不会执行任何操作。默认是0，表示可接受任意数量的选项。<br>Option number verification. When there's a wrong number of options passed into this method, no operation will be performed. The default value is 0, which means any number of options are accepted.
         
-            在当前版本，选择界面提供3个选项。<br>In current version, there're 3 options in a selection screen.
+            通常情况下，选择界面提供3个选项。但是在音乐大师 烬乐队的影响下，强化符文选择变成4个选项。<br>In normal cases, there're 3 options in a selection screen. But influenced by Maestro band, the augment selection has 4 options.
         :type count_verify: int
         :return: 一个二元组。<br>A two-tuple.
         
@@ -458,7 +466,7 @@ class LoLRandomElementSequence:
                 message += f"  - [{i}] {tier}\n"
             return (False, message)
         ##选项数量（Number）
-        if len(selection["selections"]) != count_verify:
+        if count_verify != 0 and len(selection["selections"]) != count_verify:
             message = "选项数量错误。应为%d，实际收到%d。\nWrong number of options. Expected %d, received %d." %(count_verify, len(selection["selections"]), count_verify, len(selection["selections"]))
             return (False, message)
         ##类型（Type）
@@ -1116,17 +1124,47 @@ class StatAnvilSequence(LoLRandomElementSequence):
         NAME_CHAR_EN: str = f"(?:(?:{NAME_CHAR_SIDE_EN}{NAME_CHAR_MIDDLE_EN}*{NAME_CHAR_SIDE_EN})|{NAME_CHAR_SIDE_EN})"
         PICKED_SYMBOL_ZH: str = "（√）"
         PICKED_SYMBOL_EN: str = r"\(√\)"
-        sRecordZH: str = rf"（(?P<index>\d+)）\s*（(?P<source>{NAME_CHAR_ZH})）\s*（(?P<tier>{NAME_CHAR_ZH})）\s*(?P<anvil1>{NAME_CHAR_ZH})\s*(（(?P<anvil1value>{_sNumber})）)?\s*(?P<anvil1picked>{PICKED_SYMBOL_ZH})?\s*、\s*(?P<anvil2>{NAME_CHAR_ZH})\s*(（(?P<anvil2value>{_sNumber})）)?\s*(?P<anvil2picked>{PICKED_SYMBOL_ZH})?\s*、\s*(?P<anvil3>{NAME_CHAR_ZH})\s*(（(?P<anvil3value>{_sNumber})）)?\s*(?P<anvil3picked>{PICKED_SYMBOL_ZH})?"
-        sRecordEN: str = rf"\((?P<index>\d+)\)\s*\((?P<source>{NAME_CHAR_EN})\)\s*\((?P<tier>{NAME_CHAR_EN})\)\s*(?P<anvil1>{NAME_CHAR_EN})\s*(\((?P<anvil1value>{_sNumber})\))?\s*(?P<anvil1picked>{PICKED_SYMBOL_EN})?\s*,\s*(?P<anvil2>{NAME_CHAR_EN})\s*(\((?P<anvil2value>{_sNumber})\))?\s*(?P<anvil2picked>{PICKED_SYMBOL_EN})?\s*,\s*(?P<anvil3>{NAME_CHAR_EN})\s*(\((?P<anvil3value>{_sNumber})\))?\s*(?P<anvil3picked>{PICKED_SYMBOL_EN})?"
+        TRANSFORM_SYMBOL_ZH: str = "→" #仅用于两个随机碎片（Only used in Two Random Shards）
+        TRANSFORM_SYMBOL_EN: str = "->"
+        AND_SYMBOL: str = r"\+"
+        TRANSFORM_RESULT_ZH: str = rf"(?:{NAME_CHAR_ZH}(?:\s*{AND_SYMBOL}\s*{NAME_CHAR_ZH})*)"
+        TRANSFORM_RESULT_EN: str = rf"(?:{NAME_CHAR_EN}(?:\s*{AND_SYMBOL}\s*{NAME_CHAR_EN})*)"
+        ANVIL_ZH: str = rf"(?:(?:{NAME_CHAR_ZH}—)?{NAME_CHAR_ZH}\s*(?:（{_sNumber}）)?\s*(?:{PICKED_SYMBOL_ZH}\s*(?:{TRANSFORM_SYMBOL_ZH}\s*{TRANSFORM_RESULT_ZH})?)?)" #初步识别整个锻造器的部分（First, identify the whole anvil part）
+        ANVIL_EN: str = rf"(?:(?:{NAME_CHAR_EN}-)?{NAME_CHAR_EN}\s*(?:（{_sNumber}）)?\s*(?:{PICKED_SYMBOL_EN}\s*(?:{TRANSFORM_SYMBOL_EN}\s*{TRANSFORM_RESULT_EN})?)?)"
+        ANVIL_LABEL_ZH: str = rf"(?:(?P<tier>{NAME_CHAR_ZH})—)?(?P<name>{NAME_CHAR_ZH})\s*(（(?P<value>{_sNumber})）)?\s*((?P<picked>{PICKED_SYMBOL_ZH})\s*({TRANSFORM_SYMBOL_ZH}\s*(?P<transmute>{TRANSFORM_RESULT_ZH}))?)?" #对每个属性锻造器再去识别其标记（Then, for each stat anvil, identify these labels）
+        ANVIL_LABEL_EN: str = rf"(?:(?P<tier>{NAME_CHAR_EN})-)?(?P<name>{NAME_CHAR_EN})\s*(（(?P<value>{_sNumber})）)?\s*((?P<picked>{PICKED_SYMBOL_EN})\s*({TRANSFORM_SYMBOL_EN}\s*(?P<transmute>{TRANSFORM_RESULT_EN}))?)?"
+        SEPARATOR_ZH: str = "、"
+        SEPARATOR_EN: str = ","
+        ANVILS_ZH: str = f"(?:{ANVIL_ZH}({SEPARATOR_ZH}{ANVIL_ZH})*)"
+        ANVILS_EN: str = f"(?:{ANVIL_EN}({SEPARATOR_EN}{ANVIL_EN})*)"
+        sRecordZH: str = rf"(?:（(?P<index>\d+)）)?\s*（(?P<source>{NAME_CHAR_ZH})）\s*(?:（(?P<tier>{NAME_CHAR_ZH})）)?\s*(?P<anvils>{ANVILS_ZH})" #用户输入时开头可以不必带上序号（The user input doesn't have to start with an index）
+        sRecordEN: str = rf"(?:\((?P<index>\d+)\))?\s*\((?P<source>{NAME_CHAR_EN})\)\s*(?:\((?P<tier>{NAME_CHAR_EN})\))?\s*(?P<anvils>{ANVILS_EN})"
         pRecordZH: re.Pattern[str] = re.compile(sRecordZH)
         pRecordEN: re.Pattern[str] = re.compile(sRecordEN)
         pRecord: re.Pattern[str] = pRecordZH if locale == "zh_CN" else pRecordEN
+        SEPARATOR: str = SEPARATOR_ZH if locale == "zh_CN" else SEPARATOR_EN
+        pAnvilZH: re.Pattern[str] = re.compile(ANVIL_LABEL_ZH)
+        pAnvilEN: re.Pattern[str] = re.compile(ANVIL_LABEL_EN)
+        pAnvil: re.Pattern[str] = pAnvilZH if locale == "zh_CN" else pAnvilEN
         #准备一些对应关系，用于规范用户输入的名称的大小写（Prepare some mappings to normalize the case of names from user input）
         TIER_MATCH_MAP: dict[str, str] = {value[locale].lower(): key for key, value in self.TIER_STRINGTABLE.items()} #从位阶的本地化文本到位阶代码的映射（The reflection from tier localized text to tier code）
         ANVILSOURCE_MATCH_MAP: dict[str, str] = {value[locale].lower(): key for key, value in self.ANVILSOURCE_STRINGTABLE.items()} #从属性锻造器来源本地化文本到来源主键的映射（The reflection from stat anvil source's localized text to source key）
         ANVILTYPE_MATCH_MAP: dict[str, str] = {value[locale].lower(): key for key, value in self.ANVILTYPE_STRINGTABLE.items()} #从属性锻造器类型本地化文本到类型代码的映射（The reflection from stat anvil type localized text to type code）
         ##注意到此时`ANVILTYPE_MATCH_MAP`键中含有“固定法术穿透碎片”和“百分比法术穿透碎片”两个键。这样的话，当用户输入这两个字符串作为属性锻造器的名称时，程序可以正确地将其转化为相应的锻造器代码（Note that here "Fixed Magic Penetration Shard" and "Percentage Magic Penetration Shard" exist in `ANVILTYPE_MATCH_MAP`. In that case, when the user inputs these two strings as the stat anvil's name, the program can correctly transform it into the correponding anvilId）
         #判断属性锻造器标识合法性（Judge the validity of the stat anvil identifier）
+        def isValidAnvilSelectionTiers(anvilSelectionTier: Optional[str], anvil_tiers: list[Optional[str]]) -> bool:
+            '''
+            综合判断一个属性锻造器选择界面的每个选项是否都能获取其具体的位阶。<br>Comprehensively judge whether each option in a stat anvil selection screen can be determined a specific tier.
+            
+            :param anvilSelectionTier: 属性锻造器选择界面的位阶。<br>Tier of the stat anvil selection screen.
+            :type anvilSelectionTier: Optional[str]
+            :param anvil_tiers: 属性锻造器选择界面的所有选项的位阶列表。<br>A list of tiers of all options in a stat anvil selection screen.
+            :type anvil_tiers: list[Optional[str]]
+            :return: 属性锻造器选择界面的每个选项是否都能落实其具体的位阶。<br>Whether each option in a stat anvil selection screen has a specific tier.
+            :rtype: bool
+            '''
+            return anvilSelectionTier is not None or not any(map(lambda x: x is None, anvil_tiers))
+        
         def isValidAnvilTier(anvil_tier: str) -> bool:
             '''
             判断用户输入的属性锻造器位阶是否有效。<br>Judge whether the stat anvil's tier from user input is valid.
@@ -1159,45 +1197,102 @@ class StatAnvilSequence(LoLRandomElementSequence):
             :rtype: bool
             '''
             return useInternalName and (anvil_name == "MRP" or anvil_name.lower() in self.ANVILTYPE_CASE_MAP) or not useInternalName and (anvil_name.lower() in ANVILTYPE_MATCH_MAP or locale == "en_US" and anvil_name == "Magic Penetration Shard" or locale == "zh_CN" and anvil_name == "法术穿透碎片") #固定法术穿透碎片和百分比法术穿透碎片的名字都是“法术穿透碎片”。必须要处理这一个特例（Both Fixed Magic Penetration Shard and Percentage Magic Penetration Shard use the name "Magic Penetration Shard". This special case must be discussed individually）
+        
+        def normalize_tier(rarity: Optional[str]) -> Optional[str]:
+            '''
+            将时间轴文本中的位阶转化为程序内部使用的位阶。<br>Transform a tier in timeline text into the internally used tier.
+            
+            :param rarity: 时间轴文本中的位阶。<br>Tier in timeline text.
+            
+                与基类的`normalize_tier`方法不同的是，这个函数在该参数接收None时会返回None。<br>What's different from `LoLRandomElementSequence.normalize_tier` is, this function returns None when this parameter receives None.
+            :type rarity: Optional[str]
+            '''
+            if rarity is None:
+                tier: Optional[str] = None
+            else:
+                if useInternalName:
+                    if rarity.isdigit():
+                        tier = self.TIER_MAP[int(rarity)]
+                    else:
+                        tier = self.TIER_CASE_MAP[rarity.lower()]
+                else:
+                    tier = TIER_MATCH_MAP[rarity.lower()]
+            return tier
+        
+        def normalize_anvilId(anvil_tier: str, anvil_name: str) -> str:
+            '''
+            将时间轴文本的属性锻造器名称转化为属性锻造器代码。<br>Transform a stat anvil's name in timeline text into a stat anvil id.
+            
+            :param anvil_tier: 属性锻造器位阶。必须是内部代码。<br>A stat anvil's tier. Must be an internal id.
+            :type anvil_tier: str
+            :param anvil_name: 属性锻造器名称。可以是本地化名称或内部代码，不区分大小写。<br>A stat anvil's name. It can be either a localized name or an internal id and is case-insensitive.
+            :type anvil_name: str
+            :return: 属性锻造器代码。<br>The stat anvil's id.
+            :rtype: str
+            '''
+            if useInternalName:
+                if anvil_name == "MRP":
+                    anvil_id: str = "MRPP" if anvil_tier == "Prismatic" else "MRPF"
+                else:
+                    anvil_id = self.ANVILTYPE_CASE_MAP[anvil_name.lower()]
+            else:
+                if anvil_name in {"法术穿透碎片", "Magic Penetration Shard"}:
+                    anvil_id = "MRPP" if anvil_tier == "Prismatic" else "MRPF"
+                else:
+                    anvil_id = ANVILTYPE_MATCH_MAP[anvil_name.lower()]
+            return anvil_id
         #词法分析（Parse）
         selections: list[Selection] = []
         recordLines: list[str] = timeline_text.splitlines()
         for i, recordLine in enumerate(recordLines):
-            if matchObj := pRecord.search(recordLine):
-                groups: dict[str, Any] = matchObj.groupdict()
-                rarity: str = groups["tier"] #位阶（Tier）
-                anvil_names: list[str] = [groups["anvil1"], groups["anvil2"], groups["anvil3"]] #各属性锻造器的本地化名称（Each stat anvil's localized name）
-                anvils_picked: list[bool] = [groups.get("anvil1picked") is not None, groups.get("anvil2picked") is not None, groups.get("anvil3picked") is not None] #各属性锻造器是否被选择（Whether each stat anvil is picked）
-                anvil_values: list[float] = [float(groups.get("anvil1value") or 0), float(groups.get("anvil2value") or 0), float(groups.get("anvil3value") or 0)] #未识别到属性锻造器的取值时，则使用or右边的值（When the value of a stat anvil isn't identified, the value to the right of "or" is used）
-                source: str = groups["source"] #属性锻造器选择界面来源（Source of the stat anvil selection screen）
-                if isValidAnvilTier(rarity) and sum(anvils_picked) <= 1 and all(map(isValidAnvilName, anvil_names)) and isValidAnvilSource(source):
+            if matchObj1 := pRecord.search(recordLine):
+                groups_selection: dict[str, Any] = matchObj1.groupdict() #注意，如果一个可选捕获组未出现在字符串中，`groupdict`方法返回的字典的键中仍然存在该捕获组的标签，只不过其值是`None`（Note that if an optional capture group doesn't appear in a string, then this group's label still exists in the keys of the dictionary returned by `groupdict` method, except its value is `None`）
+                source: str = groups_selection["source"] #属性锻造器选择界面来源（Source of the stat anvil selection screen）
+                rarity: Optional[str] = groups_selection["tier"] #位阶（Tier）
+                #构造属性锻造器结构体（Construct a stat anvil structure）
+                anvils_struct: list[dict[str, Any]] = []
+                for anvil_text in groups_selection["anvils"].split(SEPARATOR):
+                    if matchObj2 := pAnvil.search(anvil_text): #`pRecord`实际上是包含`pAnvil`的。如果这里出问题，则说明开发者写的代码有问题（`pRecord` actually contains `pAnvil`. If it's not matched here, then something ain't right with the code）
+                        groups_option: dict[str, Any] = matchObj2.groupdict()
+                        anvils_struct.append(groups_option)
+                    else:
+                        print("正则表达式异常。请联系开发人员修复程序。\nAn unexpected situation occurred to the regular expression. Please contact the developer to fix the program.")
+                        return
+                #构造检验所需的数据结构（Construct data structures used for verification）
+                anvil_tiers: list[Optional[str]] = list(map(lambda x: x["tier"], anvils_struct)) #各属性锻造器的独特位阶。如果是None，则沿用选择界面的位阶（The unique tier of each stat anvil. If it's None, then the tier of the selection screen will be used）
+                anvil_names: list[str] = list(map(lambda x: x["name"], anvils_struct)) #各属性锻造器的本地化名称（Each stat anvil's localized name）
+                anvil_values: list[float] = list(map(lambda x: float(x.get("value") or 0), anvils_struct)) #未识别到属性锻造器的取值时，则使用or右边的值（When the value of a stat anvil isn't identified, the value to the right of "or" is used）
+                anvils_picked: list[bool] = list(map(lambda x: x.get("picked") is not None, anvils_struct)) #各属性锻造器是否被选择（Whether each stat anvil is picked）
+                anvil_transmute_matrix: list[Optional[list[str]]] = list(map(lambda x: None if x.get("transmute", None) is None else list(map(lambda y: y.strip(), x["transmute"].split("+"))), anvils_struct)) #各属性锻造器转变成的属性锻造器。如果是None，则表明没有发生转换（Stat anvils transmuted from each stat anvil. If it's None, then this option doesn't transmute into other things）
+                transmute_anvil_names: list[str] = [sub_anvil_name for option in anvil_transmute_matrix if option is not None for sub_anvil_name in option]
+                if isValidAnvilSelectionTiers(rarity, anvil_tiers) and all(map(lambda x: x is None or isValidAnvilTier(x), [rarity] + anvil_tiers)) and \
+                    isValidAnvilSource(source) and \
+                    sum(anvils_picked) <= 1 and all(map(isValidAnvilName, anvil_names + transmute_anvil_names)):
                     #动作（Action）
                     action: str = "select" if sum(anvils_picked) == 1 else "supply"
                     #位阶（Tier）
-                    if useInternalName:
-                        if rarity.isdigit():
-                            tier: str = self.TIER_MAP[int(rarity)]
-                        else:
-                            tier = self.TIER_CASE_MAP[rarity.lower()]
-                    else:
-                        tier = TIER_MATCH_MAP[rarity.lower()]
+                    tier: Optional[str] = normalize_tier(rarity)
                     #选项（Options）
                     options_supply: list[Option] = []
                     options_select: list[Option] = []
                     for j, anvil_name in enumerate(anvil_names):
-                        #选项识别码（Option id）
-                        if useInternalName:
-                            if anvil_name == "MRP":
-                                anvil_id: str = "MRPP" if tier == "Prismatic" else "MRPF"
+                        anvil_tier: Optional[str] = normalize_tier(anvil_tiers[j])
+                        if anvil_tier is None:
+                            if tier is None:
+                                print("选择界面位阶和选项位阶都为空。请联系开发人员修复程序。\nBoth the selection tier and the option tier are None. Please contact the developer to fix the program.")
+                                return
                             else:
-                                anvil_id = self.ANVILTYPE_CASE_MAP[anvil_name.lower()]
+                                option_tier: str = tier
                         else:
-                            if anvil_name in {"法术穿透碎片", "Magic Penetration Shard"}:
-                                anvil_id = "MRPP" if tier == "Prismatic" else "MRPF"
-                            else:
-                                anvil_id = ANVILTYPE_MATCH_MAP[anvil_name.lower()]
+                            option_tier = anvil_tier
+                        #选项识别码（Option id）
+                        anvil_id: str = normalize_anvilId(option_tier, anvil_name)
                         option_supply: Option = {"id": anvil_id}
                         option_select: Option = {"id": anvil_id}
+                        #选项位阶（Option tier）
+                        if option_tier != tier:
+                            option_supply["tier"] = option_tier
+                            option_select["tier"] = option_tier
                         #已选择状态（Picked status）
                         if anvils_picked[j]:
                             option_select["picked"] = True
@@ -1205,6 +1300,10 @@ class StatAnvilSequence(LoLRandomElementSequence):
                         if anvil_values[j] != 0: #只在属性锻造器的数值不是0时添加值字段（Add "value" field only when the value of the stat anvil isn't 0）
                             option_supply["value"] = anvil_values[j]
                             option_select["value"] = anvil_values[j]
+                        #质变结果（Transmute result）
+                        transmute_anvilIds: Optional[list[str]] = anvil_transmute_matrix[j]
+                        if transmute_anvilIds is not None:
+                            option_select["derivation"] = list(map(lambda x: {"tier": option_tier, "id": normalize_anvilId(option_tier, x)}, transmute_anvilIds)) #在属性锻造器中，“两个随机碎片”总是转变为和当前选择界面相同的两个属性碎片（As a stat anvil, "Two Random Shards" always transform into two stat shards of the same tier as the current selection screen）
                         #追加（Append）
                         options_supply.append(option_supply)
                         options_select.append(option_select)
@@ -1216,34 +1315,95 @@ class StatAnvilSequence(LoLRandomElementSequence):
                     #赋值（Assignment）
                     selection_supply: Selection = {
                         "action": "supply",
-                        "tier": tier,
                         "selections": options_supply,
                         "source": sourceKey
                     }
                     selection_select: Selection = {
                         "action": "select",
-                        "tier": tier,
                         "selections": options_select,
                         "source": sourceKey
                     }
+                    if tier is not None:
+                        selection_supply["tier"] = tier
+                        selection_select["tier"] = tier
                     selections.append(selection_supply)
                     if action == "select":
                         selections.append(selection_select)
                 else:
-                    if not isValidAnvilTier(rarity):
-                        print(f"第{i + 1}行位阶不正确。\nIncorrect tier in Line {i + 1}.")
+                    if not isValidAnvilSelectionTiers(rarity, anvil_tiers):
+                        print("第%d行选择界面位阶和选项位阶同时为空。\nBoth selection screen tier and option tier are None in Line %d." %(i + 1, i + 1))
+                    if rarity is not None and not isValidAnvilTier(rarity):
+                        print("第%d行选择界面位阶不正确。\nIncorrect selection screen tier in Line %d." %(i + 1, i + 1))
+                    if any(map(lambda x: x is not None and not isValidAnvilTier(x), anvil_tiers)):
+                        print("第%d行选项位阶不正确。\nIncorrect option tier in Line %d." %(i + 1, i + 1))
                     if sum(anvils_picked) > 1:
                         print("第%d行选择行为错误。应选择1个选项，实际选择%d个选项。\nWrong selection behavior of Line %d. Expected 1 option selected but received %d options selected." %(i + 1, sum(anvils_picked), i + 1, sum(anvils_picked)))
-                    unidentified_anvil_names: list[str] = [_ for _ in anvil_names if not isValidAnvilName(_)]
+                    unidentified_anvil_names: list[str] = sorted(set(_ for _ in anvil_names + transmute_anvil_names if not isValidAnvilName(_)))
                     if len(unidentified_anvil_names) > 0:
                         print("第%d行中以下属性锻造器不存在：\nStat anvils not found in Line %d:\n%s" %(i + 1, i + 1, str(unidentified_anvil_names).replace("'", '"')))
                     if not isValidAnvilSource(source):
-                        print(f"第{i + 1}行来源不正确。\nIncorrect source in Line {i + 1}.")
+                        print("第%d行来源不正确。\nIncorrect source in Line %d." %(i + 1, i + 1))
         self.extend(selections, elementId_map = None)
     
     def export_timeline(self, useInternalName: bool = False, useIntegerTier: bool = False, locale: Locale = "zh_CN") -> str:
         PICKED_SYMBOL: str = "（√）" if locale == "zh_CN" else " (√)"
+        TRANSFORM_SYMBOL_ZH: str = "→"
+        TRANSFORM_SYMBOL_EN: str = "->"
+        AND_SYMBOL_ZH: str = "+"
+        AND_SYMBOL_EN: str = " + "
+        AND_SYMBOL: str = AND_SYMBOL_ZH if locale == "zh_CN" else AND_SYMBOL_EN
+        SEPARATOR_ZH: str = "、"
+        SEPARATOR_EN: str = ","
+        SEPARATOR: str = SEPARATOR_ZH if locale == "zh_CN" else SEPARATOR_EN
+        HYPHEN_ZH: str = "—"
+        HYPHEN_EN: str = "-"
+        HYPHEN: str = HYPHEN_ZH if locale == "zh_CN" else HYPHEN_EN
         TIER_MAP: dict[str, int] = {value: key for key, value in self.TIER_MAP.items()} #交换位阶映射的键值对（Exchange the keys and values of tier mapping）
+        def get_tier_name(tier: Optional[str]) -> Optional[str]:
+            '''
+            将选择界面位阶转化为时间轴文本的位阶。<br>Transform a selection screen tier into the tier in timeline text.
+            
+            在某种程度上，该函数和`parse`方法中的`normalize_tier`函数互为逆运算。<br>To some degree, this function is an inverse operation of the `normalize_tier` function in `parse` method.
+            
+            :param tier: 程序内部存储的选择界面位阶。<br>Internally stored selection screen tier.
+            :type tier: Optional[str]
+            :return: 输出为时间轴文本的位阶。<br>Tier output to timeline text.
+            :rtype: Optional[str]
+            '''
+            if tier is None:
+                rarity: Optional[str] = None
+            else:
+                if useInternalName:
+                    if useIntegerTier:
+                        rarity = str(TIER_MAP[tier])
+                    else:
+                        rarity = tier
+                else:
+                    rarity = self.TIER_STRINGTABLE[tier][locale]
+            return rarity
+        
+        def get_anvil_name(anvilId: str) -> str:
+            '''
+            将属性锻造器代码转化为时间轴文本中的属性锻造器名称。<br>Transform a stat anvil id into a stat anvil name in timeline text.
+            
+            在某种程度上，该函数和`parse`方法中的`normalize_anvilId`函数互为逆运算。不同的是，这个函数不需要接收位阶参数。这是因为在锻造器类型字符串常量池中，不论位阶如何，每个锻造器代码都能唯一对应到一个本地化名称。<br>To some degree, this function is an inverse operation of the `normalize_anvilId` function in `parse` method. What's different from that function is that this function doesn't receive a `anvil_tier` parameter. This is because in `cls.ANVILTYPE_STRINGTABLE`, no matter what the tier is, each anvil id can uniquely correspond to a localized name.
+            
+            :param anvilId: 属性锻造器代码。<br>A stat anvil's id.
+            :type anvilId: str
+            :return: 属性锻造器名称。<br>The stat anvil's name.
+            :rtype: str
+            '''
+            if useInternalName:
+                if anvilId == "MRPF" or anvilId == "MRPP":
+                    anvil_name: str = "MRP"
+                else:
+                    anvil_name = anvilId
+            else:
+                if anvilId == "MRPF" or anvilId == "MRPP":
+                    anvil_name = "法术穿透碎片" if locale == "zh_CN" else "Magic Penetration Shard"
+                else:
+                    anvil_name = self.ANVILTYPE_STRINGTABLE[anvilId][locale]
+            return anvil_name
         result: str = "" #初始化结果字符串（Initialize the result string）
         for i, selection in enumerate(self.selections):
             if selection["action"] != "select" and i != len(self.selections) - 1: #导出结果时，将供应和选择行为导出为一行。同时，如果最后一条记录是供应行为，也应单独导出，例如在水晶枢纽爆炸时购买了一个属性锻造器但是没有选择。这要求原始数据是合理的（When the program is going to export the result, the supply and select actions should be exported into one line. Meanwhile, if the final record is a supply action, it should also be exported, for example a player buys a stat anvil but never select it even if the Nexus explodes. This requires the source data are legal）
@@ -1254,70 +1414,44 @@ class StatAnvilSequence(LoLRandomElementSequence):
             sourceKey: str = selection["source"]
             source: str = sourceKey if useInternalName else self.ANVILSOURCE_STRINGTABLE[sourceKey][locale]
             #位阶（Tier）
-            tier: str = selection.get("tier", "Silver") #如果真的出现了选择界面和选项中都没有指定位阶的情形，则认为是白银阶。但是这个情形是不可能发生的。换言之，这个get方法只是为了应对严格的类型检查模式（If the case where neither the selection screen nor the options specify the tier, then the program considers that the tier is silver. However, this case can't happen. In other words, this get method is just meant for the strict type checking mode）
-            if useInternalName:
-                if useIntegerTier:
-                    rarity: str = str(TIER_MAP[tier])
+            rarity: Optional[str] = get_tier_name(selection.get("tier", None))
+            #属性锻造器（Stat anvils）
+            anvils_str: list[str] = []
+            for anvil in selection["selections"]:
+                anvil_id: str = anvil["id"]
+                anvil_rarity: Optional[str] = get_tier_name(anvil.get("tier", None))
+                if anvil_rarity is None:
+                    if rarity is None:
+                        print("选择界面位阶和选项位阶都为空。请联系开发人员修复程序。\nBoth the selection tier and the option tier are None. Please contact the developer to fix the program.")
+                        return ""
+                    else:
+                        option_rarity: str = rarity
                 else:
-                    rarity = tier
-            else:
-                rarity = self.TIER_STRINGTABLE[tier][locale]
-            #属性锻造器1（Stat anvil 1）
-            anvil1: Option = selection["selections"][0]
-            anvil1_id: str = anvil1["id"]
-            if useInternalName:
-                if anvil1_id == "MRPF" or anvil1_id == "MRPP":
-                    anvil1_name: str = "MRP"
+                    option_rarity = anvil_rarity
+                anvil_rarity_str: str = "" if option_rarity == rarity else f"{option_rarity}{HYPHEN}"
+                anvil_name: str = get_anvil_name(anvil_id)
+                anvil_value: float = anvil.get("value", 0) #注意，没写数值的锻造器，其数值应当被认为是1。但是这里为了不让其显示，将第二个参数设置成0（Note that the value of anvils which don't write values out should be 1. However, in order not to display it, the second parameter is set to 0）
+                anvil_value_str: str = "" if anvil_value == 0 else f"（{anvil_value}）" if locale == "zh_CN" else f" ({anvil_value})"
+                anvil_picked: bool = anvil.get("picked", False)
+                anvil_picked_str: str = PICKED_SYMBOL if anvil_picked else ""
+                if anvil_picked:
+                    if "derivation" in anvil:
+                        transmute_anvilIds: list[str] = list(map(lambda x: x["id"], anvil["derivation"]))
+                        transmute_anvil_names: list[str] = list(map(get_anvil_name, transmute_anvilIds))
+                        anvil_derivation: str = AND_SYMBOL.join(transmute_anvil_names)
+                        anvil_derivation_str: str = f"{TRANSFORM_SYMBOL_ZH}{anvil_derivation}" if locale == "zh_CN" else f"{TRANSFORM_SYMBOL_EN} {anvil_derivation}"
+                    else:
+                        anvil_derivation_str = ""
                 else:
-                    anvil1_name = anvil1_id
-            else:
-                if anvil1_id == "MRPF" or anvil1_id == "MRPP":
-                    anvil1_name = "法术穿透碎片" if locale == "zh_CN" else "Magic Penetration Shard"
-                else:
-                    anvil1_name = self.ANVILTYPE_STRINGTABLE[anvil1_id][locale]
-            anvil1_value: float = anvil1.get("value", 0)
-            anvil1_value_str: str = "" if anvil1_value == 0 else f"（{anvil1_value}）" if locale == "zh_CN" else f" ({anvil1_value})"
-            anvil1_picked: bool = anvil1.get("picked", False)
-            anvil1_picked_str: str = PICKED_SYMBOL if anvil1_picked else ""
-            #属性锻造器2（Stat anvil 2）
-            anvil2: Option = selection["selections"][1]
-            anvil2_id: str = anvil2["id"]
-            if useInternalName:
-                if anvil2_id == "MRPF" or anvil2_id == "MRPP":
-                    anvil2_name: str = "MRP"
-                else:
-                    anvil2_name = anvil2_id
-            else:
-                if anvil2_id == "MRPF" or anvil2_id == "MRPP":
-                    anvil2_name: str = "法术穿透碎片" if locale == "zh_CN" else "Magic Penetration Shard"
-                else:
-                    anvil2_name = self.ANVILTYPE_STRINGTABLE[anvil2_id][locale]
-            anvil2_value: float = anvil2.get("value", 0)
-            anvil2_value_str: str = "" if anvil2_value == 0 else f"（{anvil2_value}）" if locale == "zh_CN" else f" ({anvil2_value})"
-            anvil2_picked: bool = anvil2.get("picked", False)
-            anvil2_picked_str: str = PICKED_SYMBOL if anvil2_picked else ""
-            #属性锻造器3（Stat anvil 3）
-            anvil3: Option = selection["selections"][2]
-            anvil3_id: str = anvil3["id"]
-            if useInternalName:
-                if anvil3_id == "MRPF" or anvil3_id == "MRPP":
-                    anvil3_name: str = "MRP"
-                else:
-                    anvil3_name = anvil3_id
-            else:
-                if anvil3_id == "MRPF" or anvil3_id == "MRPP":
-                    anvil3_name: str = "法术穿透碎片" if locale == "zh_CN" else "Magic Penetration Shard"
-                else:
-                    anvil3_name = self.ANVILTYPE_STRINGTABLE[anvil3_id][locale]
-            anvil3_value: float = anvil3.get("value", 0)
-            anvil3_value_str: str = "" if anvil3_value == 0 else f"（{anvil3_value}）" if locale == "zh_CN" else f" ({anvil3_value})"
-            anvil3_picked: bool = anvil3.get("picked", False)
-            anvil3_picked_str: str = PICKED_SYMBOL if anvil3_picked else ""
+                    anvil_derivation_str = ""
+                anvil_str: str = f"{anvil_rarity_str}{anvil_name}{anvil_value_str}{anvil_picked_str}{anvil_derivation_str}"
+                anvils_str.append(anvil_str)
+            anvil_part: str = SEPARATOR.join(anvils_str)
             #赋值（Assignment）
             if locale == "zh_CN":
-                record: str = f"（{index}）（{source}）（{rarity}）{anvil1_name}{anvil1_value_str}{anvil1_picked_str}、{anvil2_name}{anvil2_value_str}{anvil2_picked_str}、{anvil3_name}{anvil3_value_str}{anvil3_picked_str}"
+                record: str = f"（{index}）（{source}）（{rarity}）{anvil_part}"
             else:
-                record = f"({index}) ({source}) ({rarity}) {anvil1_name}{anvil1_value_str}{anvil1_picked_str}, {anvil2_name}{anvil2_value_str}{anvil2_picked_str}, {anvil3_name}{anvil3_value_str}{anvil3_picked_str}"
+                record = f"({index}) ({source}) ({rarity}) {anvil_part}"
             result += record + "\n"
         return result
     
