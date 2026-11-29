@@ -1,5 +1,6 @@
 import copy, json, os, pyperclip, re, win32clipboard
-from typing import Any, Callable, Literal, NotRequired, Optional, TypedDict
+from typing import Any, Callable, Iterator, Literal, NotRequired, Optional, TypedDict
+from collections import deque
 from pywintypes import HANDLEType
 
 #第一部分：PR剪贴板仿真模拟（Part 1: PR clipboard simulation）
@@ -211,24 +212,21 @@ def unicode2PSText(s: str) -> bytes:
     return b"\xfe\xff" + s.encode("utf-16-be").replace(b"\\", b"\\\\").replace(b"(", rb"\(").replace(b")", rb"\)")
 
 #第二部分：随机元素序列处理（Part 2: Random element sequence handling）
-class TransmuteTarget(TypedDict): #仅用于类型注释（Only used for type annotation）
-    tier: str #质变后的随机元素必须带有位阶（Transmuted random element must have a tier）
-    id: str
-    derivation: NotRequired["TransmuteTarget"] #质变是可以套娃的（Transmutation may be nested）
-
 class Option(TypedDict): #仅用于类型注释（Only used for type annotation）
     '''
-    每个选择界面中的选项。<br>An option in a selection screen.
+    选择界面中的选项。<br>An option in a selection screen.
     '''
-    tier: NotRequired[str] #在25.09版本，斗魂竞技场引入了萨科荣誉嘉宾，它会使得同一个强化符文选择界面中的位阶不同。当该字段未指定时，使用默认位阶（GoH Shaco was introduced in Patch 25.09, who makes the tier in the same selection screen different. When this field isn't specified, the default tier is used）
+    tier: NotRequired[str] #在25.09版本，斗魂竞技场引入了萨科荣誉嘉宾，它会使得同一个强化符文选择界面中的位阶不同。当该字段未指定时，使用默认位阶。需要注意，对于一个子选项而言，如果未指定其位阶，则沿用父选项的位阶（GoH Shaco was introduced in Patch 25.09, who makes the tier in the same selection screen different. When this field isn't specified, the default tier is used. Note that for a child option, if its tier isn't specified, then it inherits its parent option's tier）
     id: str #选项识别码（Option identifier）
     modifierId: NotRequired[str] #强化符文修饰（Augment modifier）
-    upgrade: NotRequired[bool] #是否是升级选项。适用于25.09版本之后的斗魂竞技场（Whether this option is an upgrade. Applies to Arena after Patch 25.09）
+    upgrade: NotRequired[bool] #是否是升级选项。适用于26.09版本之后的斗魂竞技场（Whether this option is an upgrade. Applies to Arena after Patch 26.09）
+    isAbilityAugment: NotRequired[bool] #是否是技能强化符文。适用于26.10版本之后的海克斯大乱斗（Whether this option is an ability augment. Applies to ARAM: Mayhem after Patch 26.10）
+    spellId: NotRequired[str] #强化技能代码。适用于26.10版本之后的海克斯大乱斗（Augmented spell id. Applies to ARAM: Mayhem after Patch 26.10）
     picked: NotRequired[bool] #是否选择该选项。同一个选择界面中只能选择一个选项（Whether this option is picked. Only one option can be picked in the same selection screen）
     rerolled: NotRequired[bool] #是否重随过该栏位。适用于海克斯大乱斗和25.09版本之后的斗魂竞技场（Whether this slot is rerolled. Applies to ARAM: Mayhem and Arena after Patch 25.09）
     value: NotRequired[float] #该选项的取值。适用于属性锻造器（The value of this option. Applies to stat anvil）
-    derivation: NotRequired[list[TransmuteTarget]] #该选项质变后的选项。适用于两个随机碎片和质变强化符文（Options transmuted from this option. Applies to Two Random Shards and transmute augments）
-    mutation: NotRequired[list[str]] #该选项的突变历史。适用于斗魂竞技场（Mutation history of this option. Applies to Arena）
+    derivation: NotRequired[list["Option"]] #该选项质变后的选项。适用于两个随机碎片和质变强化符文。注意，质变是可以套娃的（Options transmuted from this option. Applies to Two Random Shards and transmute augments. Note that transmutation may be nested）
+    mutation: NotRequired[list["Option"]] #该选项的突变历史。适用于斗魂竞技场（Mutation history of this option. Applies to Arena）
     reroll: NotRequired[int] #该选项的剩余重随次数。适用于海克斯大乱斗和25.09版本之后的斗魂竞技场。当该字段未指定时，使用默认重随次数（The remaining reroll times of this option. Applies to ARAM: Mayhem and Arena after Patch 25.09. When this field isn't specified, the default reroll count is used）
 
 class Selection(TypedDict): #仅用于类型注释（Only used for type annotation）
@@ -273,6 +271,14 @@ def isOption(option: Any) -> tuple[bool, str]:
     #     return (False, "选项缺少是否升级字段。\nMissing option upgrade field.")
     if "upgrade" in option and not isinstance(option["upgrade"], bool):
         return (False, "选项升级状态类型错误。应为逻辑值。实际收到%s。\nInvalid option upgrade data type. Expected bool, received %s." %(type(option["upgrade"]).__name__, type(option["upgrade"]).__name__))
+    # if not "isAbilityAugment" in option:
+    #     return (False, "选项缺少是否技能重载字段。\nMissing option isAbilityAugment field.")
+    if "isAbilityAugment" in option and not isinstance(option["isAbilityAugment"], bool):
+        return (False, "选项技能重载状态类型错误。应为逻辑值。实际收到%s。\nInvalid option isAbilityAugment data type. Expected bool, received %s." %(type(option["isAbilityAugment"]).__name__, type(option["isAbilityAugment"]).__name__))
+    # if not "spellId" in option:
+    #     return (False, "选项缺少强化技能代码字段。\nMissing option spellId field.")
+    if "spellId" in option and not isinstance(option["spellId"], str):
+        return (False, "选项强化技能代码类型错误。应为逻辑值。实际收到%s。\nInvalid option spellId data type. Expected str, received %s." %(type(option["spellId"]).__name__, type(option["spellId"]).__name__))
     # if not "picked" in option:
     #     return (False, "选项缺少是否选择字段。\nMissing option picked field.")
     if "picked" in option and not isinstance(option["picked"], bool):
@@ -285,6 +291,14 @@ def isOption(option: Any) -> tuple[bool, str]:
     #     return (False, "选项缺少取值字段。\nMissing option value field.")
     if "value" in option and not isinstance(option["value"], (int, float)):
         return (False, "选项取值类型错误。应为数值类型。实际收到%s。\nInvalid option value data type. Expected int or float, received %s." %(type(option["value"]).__name__, type(option["value"]).__name__))
+    # if not "derivation" in option:
+    #     return (False, "选项缺少派生字段。\nMissing option derivation field.")
+    if "derivation" in option and not isinstance(option["derivation"], list):
+        return (False, "选项派生类型错误。应为列表类型。实际收到%s。\nInvalid option derivation data type. Expected a list of Options, received %s." %(type(option["derivation"]).__name__, type(option["derivation"]).__name__))
+    # if not "mutation" in option:
+    #     return (False, "选项缺少突变字段。\nMissing option mutation field.")
+    if "mutation" in option and not isinstance(option["mutation"], list):
+        return (False, "选项突变类型错误。应为列表类型。实际收到%s。\nInvalid option mutation data type. Expected a list of Options, received %s." %(type(option["mutation"]).__name__, type(option["mutation"]).__name__))
     return (True, "")
 
 def isSelection(selection: Any) -> tuple[bool, str]:
@@ -340,8 +354,553 @@ def isSelection(selection: Any) -> tuple[bool, str]:
         return (False, "选择界面来源类型错误。应为字符串类型。实际收到%s。\nInvalid selection screen source data type. Expected str, received %s." %(type(selection["source"]).__name__, type(selection["source"]).__name__))
     return (True, "")
 
+class OptionTreeUtils:
+    '''
+    该类没有任何实例属性。该类只收集一些方法。所有方法都是类方法，可直接引用该类调用。<br>This class doesn't have any instance attributes. The class serves merely as a collection of methods. All of these methods are class methods and can be invoked by referencing the class directly.
+    '''
+    @classmethod
+    def preorder_traverse(cls, node: Option, path: tuple[int, ...] = (0, )) -> Iterator[tuple[tuple[int, ...], Option]]: #由DeepSeek V4.1-Flash-1017模型生成（Generated by DeepSeek V4.1-Flash-1017 model）
+        '''
+        对一棵选项树执行前序遍历，即从根结点逐渐遍历到叶节点。<br>Perform a pre-order traversal on an option tree, namely traverse from the root node to leaf nodes.
+        
+        :param node: 选项根结点。<br>Root option node.
+        :type node: Option
+        :param path: 通向当前结点的路径。默认为`(0, )`，表示根结点。<br>Path to the current node. The default value is `(0, )`, which means the root node.
+        :type path: tuple[int, ...]
+        :return: 前序遍历过程中由路径和选项的引用组成的二元组的迭代器。<br>An iterator of two-tuples composed of the path and a reference to the option during a pre-order traversal.
+        :rtype: Iterator[tuple[tuple[int, ...], Option]]
+        '''
+        yield (path, node)
+        for i, child in enumerate(node.get("derivation", [])):
+            yield from cls.preorder_traverse(child, (*path, i))
+    
+    @classmethod
+    def postorder_traverse(cls, node: Option, path: tuple[int, ...] = (0, )) -> Iterator[tuple[tuple[int, ...], Option]]:
+        '''
+        对一棵选项树执行后序遍历，即从叶节点逐渐遍历到根结点。<br>Perform a post-order traversal on an option tree, namely traverse from leaf nodes to the root node.
+        
+        :param node: 选项根结点。<br>Root option node.
+        :type node: Option
+        :param path: 通向当前结点的路径。默认为`(0, )`，表示根结点。<br>Path to the current node. The default value is `(0, )`, which means the root node.
+        :type path: tuple[int, ...]
+        :return: 后序遍历过程中由路径和选项的引用组成的二元组的迭代器。<br>An iterator of two-tuples composed of the path and a reference to the option during a post-order traversal.
+        :rtype: Iterator[tuple[tuple[int, ...], Option]]
+        '''
+        for i, child in enumerate(node.get("derivation", [])):
+            yield from cls.preorder_traverse(child, (*path, i))
+        yield (path, node)
+    
+    @classmethod
+    def levelorder_traverse(cls, node: Option, path: tuple[int, ...] = (0, )) -> Iterator[tuple[tuple[int, ...], Option]]:
+        '''
+        对一棵选项树执行层序遍历。<br>Perform a level-order traversal on an option tree.
+        
+        :param node: 选项根结点。<br>Root option node.
+        :type node: Option
+        :param path: 通向当前结点的路径。默认为`(0, )`，表示根结点。<br>Path to the current node. The default value is `(0, )`, which means the root node.
+        :type path: tuple[int, ...]
+        :return: 层序遍历过程中由路径和选项的引用组成的二元组的迭代器。<br>An iterator of two-tuples composed of the path and a reference to the option during a level-order traversal.
+        :rtype: Iterator[tuple[tuple[int, ...], Option]]
+        '''
+        queue: deque[tuple[tuple[int, ...], Option]] = deque([(path, node)]) #根据DeepSeek的建议，将列表改成双端队列（Change from `list` to `dequeue` according to DeepSeek's advice）
+        while len(queue) > 0:
+            path_tmp, node_tmp = queue.popleft()
+            yield (path_tmp, node_tmp)
+            for i, child in enumerate(node_tmp.get("derivation", [])):
+                queue.append(((*path, i), child))
+    
+    @classmethod
+    def height(cls, node: Option) -> int: #由DeepSeek V4.1-Flash-1017模型生成（Generated by DeepSeek V4.1-Flash-1017 model）
+        '''
+        返回一棵选项树的高度。<br>Return the height of the option tree.
+        
+        树的高度定义为从根结点遍历到所有子结点所遍历的结点数量的最大值。<br>The height of a tree is defined as the maximum number of nodes traversed from the root node to all leaf nodes.
+        
+        :param node: 选项根节点。<br>Root option node.
+        :type node: Option
+        :return: 选项树的高度。<br>The height of the option tree.
+        :rtype: int
+        '''
+        children: list[Option] = node.get("derivation", [])
+        if len(children) == 0:
+            return 1
+        return 1 + max(cls.height(child) for child in children)
+    
+    @classmethod
+    def width(cls, node: Option) -> int: #由DeepSeek V4.1-Flash-1017模型生成（Generated by DeepSeek V4.1-Flash-1017 model）
+        '''
+        返回一棵选项树的宽度。<br>Return the width of an option tree.
+        
+        树的宽度定义为各层结点个数的最大值。<br>The width of a tree is defined as the maximum number of nodes of each level.
+        
+        :param node: 选项根节点。<br>Root option node.
+        :type node: Option
+        :return: 选项树的宽度。<br>The width of the option tree.
+        :rtype: int
+        '''
+        max_width: int = 0
+        queue: deque[Option] = deque([node]) #采用层序遍历的思想来计算宽度（Use level-order traversal to calculate the width）
+        while len(queue) > 0:
+            level_size: int = len(queue)
+            if level_size > max_width:
+                max_width = level_size
+            for _ in range(level_size): #每次只弹出当前层级的结点，只添加这些结点的子结点（For each loop, only nodes of the current level are popped, and only these nodes' subnodes are appended）
+                node_tmp: Option = queue.popleft()
+                queue.extend(node_tmp.get("derivation", []))
+        return max_width
+    
+    @classmethod
+    def height_bfs(cls, node: Option) -> int: #模仿宽度方法的骨架写成（Imitate the skeleton of `width` method）
+        '''
+        返回一棵选项树的高度。<br>Return the height of the option tree.
+        
+        树的高度定义为从根结点遍历到所有子结点所遍历的结点数量的最大值。<br>The height of a tree is defined as the maximum number of nodes traversed from the root node to all leaf nodes.
+        
+        :param node: 选项根节点。<br>Root option node.
+        :type node: Option
+        :return: 选项树的高度。<br>The height of the option tree.
+        :rtype: int
+        '''
+        height: int = 0
+        queue: deque[Option] = deque([node]) #采用层序遍历的思想来计算高度（Use level-order traversal to calculate the height）
+        while len(queue) > 0:
+            level_size: int = len(queue)
+            height += 1
+            for _ in range(level_size): #每次只弹出当前层级的结点，只添加这些结点的子结点（For each loop, only nodes of the current level are popped, and only these nodes' subnodes are appended）
+                node_tmp: Option = queue.popleft()
+                queue.extend(node_tmp.get("derivation", []))
+        return height
+    
+
 Locale = Literal["en_US", "zh_CN"] #定义语言文化代码的枚举类型（Define the enumeration type of locale）
 Stringtable = dict[str, dict[Locale, str]] #定义字符串常量池类型（Define the stringtable type）
+
+class TimelineParser:
+    #准备正则表达式，作为常量类属性（Prepare regular expressions as constant class attributes）
+    ##选择界面（Selection screen）
+    _sFloat: str = r"-?\d*\.\d+"
+    _sInteger: str = r"-?\d+"
+    _sNumber: str = f"(?:(?:{_sFloat})|(?:{_sInteger}))"
+    NAME_CHAR_MIDDLE_ZH: str = r"[^（）]" #既然括号是用于分隔语境的，那么这种情况下括号可被视为一个元字符。这要求名称中不出现元字符。这是十分合理的（Since the Chinese brackets are used to separate context - capture groups, in this case they can be considered as metacharacters. This requires metacharacters not to appear in a name, which is very reasonable）
+    NAME_CHAR_SIDE_ZH: str = r"[^（） ]" #因为空格作为分隔符，所以规定名称不能以空格作为首尾字符（Since spaces are used as delimiters, names aren't permitted to begin or end with a space）
+    NAME_CHAR_ZH: str = f"(?:(?:{NAME_CHAR_SIDE_ZH}{NAME_CHAR_MIDDLE_ZH}*{NAME_CHAR_SIDE_ZH})|{NAME_CHAR_SIDE_ZH})" #在识别单个字符时，该字符不能是空格；在识别多个字符时，两边的字符不能是空格；将识别多个字符的正则表达式写在前面（When a single character is identified, it can't be a space; when multiple characters are identified, neither of side characters can be spaces; put the regular expression that identifies multiple characters in the front）
+    NAME_CHAR_MIDDLE_EN: str = r"[^\(\)]"
+    NAME_CHAR_SIDE_EN: str = r"[^\(\) ]"
+    NAME_CHAR_EN: str = f"(?:(?:{NAME_CHAR_SIDE_EN}{NAME_CHAR_MIDDLE_EN}*{NAME_CHAR_SIDE_EN})|{NAME_CHAR_SIDE_EN})"
+    TIER_ZH: str = "白银阶|黄金阶|棱彩阶|0|1|2"
+    TIER_EN: str = "silver|gold|prismatic|0|1|2"
+    SELECTION_ZH: str = rf"(?:（(?P<index>\d+)）)?\s*(?:（(?P<source>{NAME_CHAR_ZH})）)?\s*(?:（(?P<tier>{TIER_ZH})）)?\s*(?P<options>.*)" #用户输入时开头可以不必带上序号；来源设置成可选是因为强化符文不一定有来源，没有来源代表自动发放的（The user input doesn't have to start with an index; source is set optional because augments don't need to have a source; an augment without a source means it's automatically provided）
+    SELECTION_EN: str = rf"(?:\((?P<index>\d+)\))?\s*(?:\((?P<source>{NAME_CHAR_EN})\))?\s*(?:\((?P<tier>{TIER_EN})\))?\s*(?P<options>.*)"
+    pSelectionZH: re.Pattern[str] = re.compile(SELECTION_ZH)
+    pSelectionEN: re.Pattern[str] = re.compile(SELECTION_EN)
+    ##选项（Option）
+    PICKED_SYMBOL_ZH: str = "（√）"
+    PICKED_SYMBOL_EN: str = r"\(√\)"
+    HYPHEN_ZH: str = "—"
+    HYPHEN_EN: str = "-"
+    OPTION_ZH: str = rf"(?:{TIER_ZH}{HYPHEN_ZH})?{NAME_CHAR_ZH}\s*(?:（{_sNumber}）)?\s*(?:{PICKED_SYMBOL_ZH})?" #初步识别整个锻造器的部分（First, identify the whole anvil part）
+    OPTION_EN: str = rf"(?:{TIER_EN}{HYPHEN_EN})?{NAME_CHAR_EN}\s*(?:（{_sNumber}）)?\s*(?:{PICKED_SYMBOL_EN})?"
+    OPTION_LABEL_ZH: str = rf"(?:(?P<tier>{TIER_ZH}){HYPHEN_ZH})?(?P<name>{NAME_CHAR_ZH})\s*(?:（(?P<value>{_sNumber})）)?\s*(?P<picked>{PICKED_SYMBOL_ZH})?" #初步识别整个锻造器的部分（First, identify the whole anvil part）
+    OPTION_LABEL_EN: str = rf"(?:(?P<tier>{TIER_EN}){HYPHEN_EN})?(?P<name>{NAME_CHAR_EN})\s*(?:（(?P<value>{_sNumber})）)?\s*(?P<picked>{PICKED_SYMBOL_EN})?"
+    pOptionZH: re.Pattern[str] = re.compile(OPTION_LABEL_ZH)
+    pOptionEN: re.Pattern[str] = re.compile(OPTION_LABEL_EN)
+    ##选项分隔（Option delimiter）
+    SEPARATOR_ZH: str = "、"
+    SEPARATOR_EN: str = ","
+    REROLL_SYMBOL: str = "↻"
+    TRANSFORM_SYMBOL_ZH: str = "→" #在属性锻造器中仅用于两个随机碎片（In stat anvils, it's only used for Two Random Shards）
+    TRANSFORM_SYMBOL_EN: str = "->"
+    AND_SYMBOL: str = r"\+"
+    
+    def __init__(self, dType: str, locale: Locale = "zh_CN", useInternalName: bool = False, anvil_version: int = 2) -> None:
+        '''
+        初始化一个时间轴解析器对象。<br>Initialize a `TimelineParser` object.
+        
+        :param dType: 随机元素类型。支持以下取值：<br>Random element type. The following values are supported:
+        
+            - augment: 强化符文。<br>Augment.
+            - itemanvil: 装备锻造器。<br>Item anvil.
+            - statanvil: 属性锻造器。<br>Stat anvil.
+        :type dType: Literal["augment", "itemanvil", "statanvil"]
+        :param locale: 时间轴文本语言。决定用于识别和校验的正则表达式中名称、位阶和标点符号的语言。支持以下选项：<br>Timeline text language, which determines the language of names, tiers and punctuation marks of regular expressions used for identification and verification. The following options are supported:
+        
+            - en_US: 英语（美国）。<br>English (US).
+            - zh_CN: 中文（中国）。<br>Chinese (China).
+        :type locale: Literal["en_US", "zh_CN"]
+        :param useInternalName: 是否从时间轴文本中识别随机元素的内部使用代码。默认为假。<br>Whether to identify the internally used id of random elements from the timeline text. False by default.
+        :type useInternalName: bool
+        :param anvil_version: 锻造器版本。默认为第二版。<br>Anvil version. 2 by default.
+        
+            第一版锻造器的特征：<br>Features of anvil version 1:
+            - 重随消耗选择界面重随次数。<br>One reroll consumes the number of rerolls of the selection screen.
+            - 重随刷新所有选项。<br>One reroll resets all options.
+            - 白银阶属性锻造器提供随机数值。<br>Silver stat anvils grant random values.
+            
+            第二版锻造器的特征：<br>Features of anvil version 2:
+            - 重随消耗选项重随次数。<br>One reroll consumes the number of rerolls of each option.
+            - 重随刷新一个选项。<br>One reroll resets one option.
+            - 白银阶属性锻造器提供固定数值。<br>Silver stat anvils grant fixed values.
+        :type anvil_version: int
+        '''
+        self.set_data_type(dType)
+        self.set_locale(locale)
+        self.set_useInternalName(useInternalName)
+    
+    #定义属性设置方法（Define attribute setting methods）
+    def set_data_type(self, dType: str) -> None:
+        '''
+        设置时间轴文本的数据类型。<br>Set the data type of the timeline text.
+        
+        :param dType: 随机元素类型。支持以下取值：<br>Random element type. The following values are supported:
+        
+            - augment: 强化符文。<br>Augment.
+            - itemanvil: 装备锻造器。<br>Item anvil.
+            - statanvil: 属性锻造器。<br>Stat anvil.
+        :type dType: Literal["augment", "itemanvil", "statanvil"]
+        '''
+        if dType.lower() in {"augment", "itemanvil", "statanvil"}:
+            self.dType: str = dType.lower()
+        else:
+            raise TypeError('Invalid timeline data type! Expected one of "augment", "itemanvil" and "statanvil".')
+    
+    def init_regex(self) -> None:
+        '''
+        根据对象语言初始化正则表达式。<br>Initialize regular expressions according to the object language.
+        '''
+        if self.locale == "zh_CN":
+            self.pSelection: re.Pattern[str] = self.pSelectionZH
+            self.pOption: re.Pattern[str] = self.pOptionZH
+        else:
+            self.pSelection = self.pSelectionEN
+            self.pOption = self.pOptionEN
+    
+    def set_locale(self, locale: Locale) -> None:
+        '''
+        设置时间轴文本的语言。<br>Set the language of the timeline text.
+        
+        :param locale: 时间轴文本语言。决定用于识别和校验的正则表达式中名称、位阶和标点符号的语言。支持以下选项：<br>Timeline text language, which determines the language of names, tiers and punctuation marks of regular expressions used for identification and verification. The following options are supported:
+        
+            - en_US: 英语（美国）。<br>English (US).
+            - zh_CN: 中文（中国）。<br>Chinese (China).
+        :type locale: Literal["en_US", "zh_CN"]
+        '''
+        self.locale: Locale = locale
+        self.init_regex()
+    
+    def set_useInternalName(self, useInternalName: bool) -> None:
+        '''
+        设置导入时间轴文本时，识别本地化名称还是内部代码。<br>Set whether to identify the localized name or internal id when importing timeline text.
+        
+        :param useInternalName: 是否从时间轴文本中识别随机元素的内部使用代码。默认为假。<br>Whether to identify the internally used id of random elements from the timeline text. False by default.
+        :type useInternalName: bool
+        '''
+        self.useInternalName: bool = useInternalName
+    
+    #定义时间轴文本检验方法（Define timeline text verification methods）
+    def isValidElementTier(self, tier: str, valid_tiers: set[str]) -> bool:
+        '''
+        判断用户输入的随机元素的位阶是否有效。<br>Judge whether the random element's tier from user input is valid.
+        
+        :param anvil_tier: 随机元素的位阶。<br>The tier of a random element.
+        :type anvil_tier: str
+        :param valid_tiers: 预定义的有效位阶集合。<br>A pre-defined set of random elements' tiers.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type valid_tiers: set[str]
+        :return: 随机元素的位阶的有效性。<br>Validity of the random element's tier.
+        :rtype: bool
+        '''
+        return tier.lower() in valid_tiers
+    
+    def isValidElementName(self, name: str, valid_names: set[str]) -> bool:
+        '''
+        判断用户输入的随机元素的名称是否有效。<br>Judge whether the random element's name from user input is valid.
+        
+        :param name: 随机元素的名称。<br>The name of a random element.
+        :type name: str
+        :param valid_names: 预定义的有效随机元素名称集合。<br>A pre-defined set of random elements' names.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type valid_names: set[str]
+        :return: 随机元素的名称的有效性。<br>Validity of the random element's name.
+        :rtype: bool
+        '''
+        if self.dType == "statanvil":
+            return self.useInternalName and (name.lower() == "mrp" or name.lower() in valid_names) or not self.useInternalName and (name.lower() in valid_names or self.locale == "en_US" and name.lower() == "magic penetration shard" or self.locale == "zh_CN" and name == "法术穿透碎片") #固定法术穿透碎片和百分比法术穿透碎片的名字都是“法术穿透碎片”。必须要处理这一个特例（Both Fixed Magic Penetration Shard and Percentage Magic Penetration Shard use the name "Magic Penetration Shard". This special case must be discussed individually）
+        else:
+            return name.lower() in valid_names
+    
+    def isValidSelectionSource(self, source: str, valid_sources: set[str]) -> bool:
+        '''
+        判断用户输入的选择界面来源是否有效。<br>Judge whether the selection screen's source from user input is valid.
+        
+        :param source: 选择界面的来源。<br>The source of a selection screen.
+        :type source: str
+        :param valid_sources: 预定义的有效选择界面来源集合。<br>A pre-defined set of selection screens' sources.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type valid_sources: set[str]
+        :return: 选择界面的来源的有效性。<br>Validity of the selection screen's source.
+        :rtype: bool
+        '''
+        return source.lower() in valid_sources
+
+    def isValidSelectionTiers(self, selection: Selection) -> bool:
+        '''
+        综合判断一个选择界面的每个选项是否都能获取其具体的位阶。<br>Comprehensively judge whether each option in a selection screen can be determined a specific tier.
+        
+        当且仅当一个选择界面同时满足以下条件时，该方法返回真。<br>This method returns True when and only when a selection screen satisfies the following conditions.
+        1. 选择界面位阶不和任意一个根选项的位阶同时为空。<br>The tier of the selection screen isn't simultaneously None with the tier of any root option.
+        2. 对于每个选项树的每个非叶结点，它的位阶不和它的任意一个子结点的位阶同时为空。<br>For every non-leaf node of each option tree, its tier isn't simultaneously None with the tier of any of its child nodes.
+        
+        :param selection: 选择界面。<br>A selection screen.
+        :type selection: Optional[str]
+        :return: 选择界面的每个选项是否都能落实其具体的位阶。<br>Whether each option in a selection screen has a specific tier.
+        :rtype: bool
+        '''
+        pass
+    
+    #定义随机元素属性标准化方法（Define random element attribute normalization methods）
+    def normalize_tier(self, rarity: str, tier_map: dict[str, str]) -> str:
+        '''
+        将时间轴文本中的位阶转化为程序内部使用的位阶。<br>Transform a tier in timeline text into the internally used tier.
+        
+        :param rarity: 时间轴文本中识别到的位阶。可以是英文单词，也可以是整数的字符串形式。<br>Tier identified from the timeline text. It can be either an English word or the string form of an integer.
+        :type rarity: str
+        :param tier_map: 位阶标准化字典。键是小写形式，值是标准大小写形式。<br>Tier normalization dictionary. Keys are all lower and values are in standard casing.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type tier_map: dict[str, str]
+        :return: 程序内部使用的位阶。<br>Internally used tier.
+        :rtype: str
+        '''
+        return tier_map[rarity.lower()] #事先已经使用`isValidElementTier`方法检验过位阶（Tier has already been verified through `isValidElementTier` method）
+    
+    def normalize_elementId(self, name: str, elementId_name_map: dict[str, str], tier: str = "") -> str:
+        '''
+        将时间轴文本的随机元素的名称转化为随机元素的代码。<br>Transform an random element's name in timeline text into an random element id.
+        
+        :param anvil_name: 随机元素的名称。可以是本地化名称或内部代码，不区分大小写。<br>An random element's name. It can be either a localized name or an internal id and is case-insensitive.
+        :type anvil_name: str
+        :param elementId_name_map: 从随机元素的名称到代码的映射字典。<br>A map from random elements' names to ids.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type elementId_name_map: dict[str, str]
+        :param tier: 随机元素的位阶。必须是内部代码。<br>A random element's tier. Must be an internal id.
+
+            该参数仅在数据类型为属性锻造器时生效。<br>This parameter takes effect only when the data type is stat anvil.
+        :type tier: str
+        :return: 随机元素的代码。<br>The random element's id.
+        :rtype: str
+        '''
+        if self.dType == "statanvil":
+            if tier == "": #这里为了避免过多依赖其它类，所以没有声明非常严格的异常判断条件。但实际上它必须取`LoLRandomElementSequence.VALID_TIERS_STR`中的一个值，且大小写相匹配（To avoid depending on other classes too much, here I don't use a very strict condition. But actually, it must be a value of `LoLRandomElementSequence.VALID_TIERS_STR` with correct casing）
+                raise ValueError('Invalid element tier. Expected one of "Silver", "Gold", "Prismatic" and "Sheenglow".')
+            if self.useInternalName and name.lower() == "mrp" or not self.useInternalName and name.lower() in {"法术穿透碎片", "magic penetration shard"}:
+                return "MRPP" if tier == "Prismatic" else "MRPF"
+            else:
+                return elementId_name_map[name.lower()]
+        else:
+            return elementId_name_map[name.lower()]
+    
+    #定义词法分析方法族（Define parsing method family）
+    def parse_option(self, option_text: str, valid_tiers: set[str], tier_map: dict[str, str], valid_names: set[str], elementId_name_map: dict[str, str], tier: str, line_index: int = 0, option_index_path: tuple[int, ...] = (0, )) -> tuple[int, Optional[Option], dict[str, tuple[int, ...]]]:
+        '''
+        将一个选项的时间轴文本加载成选项对象。<br>Load the timeline text of an option into an `Option` object.
+        
+        :param option_text: 选项文本。<br>Option text.
+        
+            一个独立的选项由以下部分组成：<br>A unique option is composed of the following parts:
+            - （可选）选项位阶：当某个选项的位阶和整个选择界面的位阶不同，例如海克斯大乱斗的金色刷新和命令行乐队；或者一个选项质变后的子选项和该选项的位阶不同，如质变：棱彩阶由黄金阶质变为棱彩阶，则可以指定此选项位阶。需要注意，如果重随后的选项或质变出来的选项的位阶和原来位阶不同，但是根据其名称可以唯一确定位阶，则用户也可以不指定该选项位阶。<br>(Optional) Option tier: When the tier of an option is different from that of the whole selection screen, e.g. golden reroll and Command Line band in ARAM: Mayhem, or the tier of a transmuted sub-option is different from that of the original option, e.g. Transmute: Prismatic transforms the tier from Gold to Prismatic, then users can specify this option tier. Note that if the tier of an rerolled option or a transmuted option is different from the original tier, but it can be inferred from the option's name, then users may skip specifying its tier as well.
+            - 标签：元素名称或代码。一个合法的标签应当存在于事先规定的可用标签集合中。<br>Label: An element's name or id. A valid label should be contained in a previously defined set of available labels.
+            - （可选）取值：适用于26.09版本之前的斗魂竞技场的属性锻造器、碎片增幅碎片和关爱包裹。<br>(Optional) Value: Applies to stat anvils before Patch 26.09, Shardholder Value Shard and Care Package.
+            - （可选）选择标记。用“（√）”表示。<br>(Optional) Pick symbol, represented by "(√)".
+            
+            示例（Example）：
+            - “力量碎片”<br>"Mighty Shard"
+            - “两个随机碎片（200）（√）”<br>"Two Random Shards (200) (√)"
+            - “棱彩阶—秘术冲拳”<br>"Prismatic - Mystic Punch"
+        :type option_text: str
+        :param valid_tiers: 预定义的有效位阶集合。用于检验选项文本中的位阶的合法性。<br>A pre-defined set of random elements' tiers. Used to verify the validity of the tier of the random element in the option text.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type valid_tiers: set[str]
+        :param tier_map: 位阶标准化字典。除了规范大小写之外，还负责将数字字符串转化成相应的位阶。<br>Tier normalization dictionary. Apart from standardizing the cases, it also transform a number string into the corresponding tier.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type tier_map: dict[str, str]
+        :param valid_names: 预定义的有效随机元素名称集合。用于检验选项文本中的随机元素的名称的合法性。<br>A pre-defined set of random elements' names. Used to verify the validity of the name of the random element in the option text.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type valid_names: set[str]
+        :param elementId_name_map: 从随机元素的名称到代码的映射字典。<br>A map from random elements' names to ids.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type elementId_name_map: dict[str, str]
+        :param tier: 随机元素的位阶。必须是内部代码。<br>A random element's tier. Must be an internal id.
+
+            该参数仅在数据类型为属性锻造器时生效。<br>This parameter takes effect only when the data type is stat anvil.
+        :type tier: str
+        :param line_index: 行索引。主要用于定位异常。默认为0，表示第一行。<br>Line index. Mainly used to locate the exception. The default value is 0, which means the first line.
+        :type line_index: int
+        :param option_index_path: 选项索引路径。主要用于定位异常。默认为`(0, )`，表示第一个根选项。<br>Option index. Mainly used to locate the exception. The default value is `(0, )`, which means the first root option.
+        :type option_index_path: tuple[int, ...]
+        :return: 一个三元组。<br>A three-tuple.
+        
+            第一个元素是状态码。<br>The first element is the status code.
+            - 0: 成功加载得到选项数据。<br>Option data is successfully loaded.
+            - 1: 正则表达式未识别到模式。<br>The regular expression fails to match any pattern.
+            - 2: 选项数据存在逻辑错误。<br>A logical mistake exists in the option data.
+            
+            第二个元素是一个不含派生字段的选项对象。如果未从选项文本中识别到选项，则返回空对象。<br>The second element is an `Option` object that doesn't contain "derivation" field. If no option is matched in the option text, then None is returned.
+            
+            第三个元素是异常结构体，存储异常类型及其出现位置。<br>The third element is the error structure, which stores the error types and their locations.
+            
+            状态码只对单次调用生效。如果需要汇总异常，请使用异常结构体。<br>Status code only applies to single call. To summarize the errors, please use the error structure.
+        :rtype: tuple[int, Optional[Option], dict[str, tuple[int, ...]]]
+        '''
+        error_struct: dict[str, tuple[int, ...]] = {}
+        error_location: tuple[int, ...] = (line_index + 1, *list(map(lambda x: x + 1, option_index_path)))
+        if (matchObj := self.pOption.search(option_text)):
+            groups_option: dict[str, Any] = matchObj.groupdict()
+            rarity: Optional[str] = groups_option["tier"] #选项的独特位阶。如果是None，则沿用选择界面的位阶（The unique tier of the option. If it's None, then the tier of the selection screen will be used）
+            name: str = groups_option["name"] #选项的本地化名称（The option's localized name）
+            value: float = groups_option.get("value") or 0 #未识别到选项的取值时，则使用or右边的值（When the value of an option isn't identified, the value to the right of "or" is used）
+            picked: bool = groups_option.get("picked") is not None #选项是否被选择（Whether the option is picked）
+            isValidTier: bool = rarity is None or self.isValidElementTier(rarity, valid_tiers)
+            isValidName: bool = self.isValidElementName(name, valid_names)
+            if isValidTier and isValidName:
+                #选项识别码（Option id）
+                elementId: str = self.normalize_elementId(name, elementId_name_map, tier)
+                option: Option = {"id": elementId}
+                #选项位阶（Option tier）
+                if rarity is not None:
+                    tier_norm: str = self.normalize_tier(rarity, tier_map)
+                    option["tier"] = tier_norm
+                #已选择状态（Picked status）
+                if picked:
+                    option["picked"] = picked
+                #取值（Value）
+                if value != 0:
+                    option["value"] = value
+                #返回结果（Return the result）
+                return (0, option, error_struct)
+            else:
+                if not isValidTier:
+                    error_struct["INVALID_TIER"] = error_location
+                if not isValidName:
+                    error_struct["INVALID_NAME"] = error_location
+                return (2, None, error_struct)
+        else:
+            error_struct["NOT_MATCHED"] = error_location
+            return (1, None, error_struct)
+    
+    def parse_option_tree(self, option_text: str, valid_tiers: set[str], tier_map: dict[str, str], valid_names: set[str], elementId_name_map: dict[str, str], tier: str, line_index: int = 0, option_index: int = 0) -> tuple[int, Optional[Option], dict[str, tuple[int, ...]]]:
+        '''
+        将一个涉及重随或质变的选项文本加载成选项对象。<br>Load the timeline text of an option that may involve reroll or transmutation into an `Option` object.
+        
+        该方法通过栈来构建选项树，对选项文本依次遍历每一个字符，在遍历到重随符号、转变符号和左右圆括号时，执行特定操作。<br>This method uses a stack to build the tree. It traverses each character in the option text. Once it traverses a reroll symbol, a transmute symbol or a left or right circle bracket, it'll perform specific operations.
+        
+        :param option_text: 可能涉及重随或质变的选项文本。<br>Option text that may involve reroll or transmutation or not.
+        
+            重随用“↻”符号表示。质变和突变用“→”表示。<br>Reroll is represented by "↻" sign. Transmutation and mutation are represented by "->" sign.
+        :type option_text: str
+        :param valid_tiers: 预定义的有效位阶集合。用于检验选项文本中的位阶的合法性。<br>A pre-defined set of random elements' tiers. Used to verify the validity of the tier of the random element in the option text.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type valid_tiers: set[str]
+        :param tier_map: 位阶标准化字典。除了规范大小写之外，还负责将数字字符串转化成相应的位阶。<br>Tier normalization dictionary. Apart from standardizing the cases, it also transform a number string into the corresponding tier.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type tier_map: dict[str, str]
+        :param valid_names: 预定义的有效随机元素名称集合。用于检验选项文本中的随机元素的名称的合法性。<br>A pre-defined set of random elements' names. Used to verify the validity of the name of the random element in the option text.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type valid_names: set[str]
+        :param elementId_name_map: 从随机元素的名称到代码的映射字典。<br>A map from random elements' names to ids.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type elementId_name_map: dict[str, str]
+        :param tier: 随机元素的位阶。必须是内部代码。<br>A random element's tier. Must be an internal id.
+
+            该参数仅在数据类型为属性锻造器时生效。<br>This parameter takes effect only when the data type is stat anvil.
+        :type tier: str
+        :param line_index: 行索引。主要用于定位异常。默认为0，表示第一行。<br>Line index. Mainly used to locate the exception. The default value is 0, which means the first line.
+        :type line_index: int
+        :param option_index: 选项树索引。主要用于定位异常。默认为0，表示第一个选项树。<br>Option index. Mainly used to locate the exception. The default value is `(0, )`, which means the first option tree.
+        :type option_index: int
+        :return: 一个三元组。<br>A three-tuple.
+        
+            第一个元素是状态码。状态码的个位见选项词法分析方法。状态码的十位含义如下：<br>The first element is the status code. Refer to `parse_option` method for the meaning of the ones place of the status code. The meanings of the tens place of the status code are as follows:
+            - 0: 成功加载得到选项树。<br>Option tree is successfully loaded.
+            - 1: 正则表达式未识别到某个特定的选项。<br>The regular expression fails to match some option.
+            - 2: 选项树存在逻辑错误。<br>A logical mistake exists in the option tree.
+            
+            第二个元素是一个可能含有派生字段的选项对象。如果选项识别和建树的过程出现任何异常，则返回空对象。<br>The second element is an `Option` object that may or may not contain "derivation" field. If any exception occurs to option identification and tree building, then None is returned.
+            
+            第三个元素是异常结构体，存储异常类型及其出现位置。<br>The third element is the error structure, which stores the error types and their locations.
+            
+            状态码只对单次调用生效。如果需要汇总异常，请使用异常结构体。<br>Status code only applies to single call. To summarize the errors, please use the error structure.
+        :rtype: tuple[int, Optional[Option], dict[str, tuple[int, ...]]]
+        '''
+        pass
+    
+    def parse_selection(self, selection_text: str, valid_sources: set[str], source_map: dict[str, str], valid_tiers: set[str], tier_map: dict[str, str], valid_names: set[str], elementId_name_map: dict[str, str], tier: str, line_index: int = 0) -> Optional[list[Selection]]:
+        '''
+        将一个选择行为的时间轴文本加载成选择对象。<br>Load the timeline text of a selection behavior into `Selection` objects.
+        
+        :param selection_text: 选择行为文本。<br>Selection behavior text.
+
+            一个选择行为由以下部分组成：<br>A selection behavior is composed of the following parts:
+            - （已弃用）序号：表示该选择行为是时间轴的第几个。因为选择行为是一个个验证并存储到随机元素时间序列中的，而时间序列的数据结构是列表，实际使用的是列表的下标，即从0开始，所以序号信息会被丢失。<br>(Deprecated) Index: Indicates the position of a given selection behavior in the timeline. Because selection behaviors are verified and stored one by one into the random element sequence, which is implemented as a list, the actual storage relies on list indices starting from 0. Consequently, this index information will be lost.
+            - （可选）来源：触发此选择界面的装备或事件的名称或代码。随等级或回合自动发放的强化符文没有来源。<br>(Optional) Source: The name or id of an item or an event that triggers this selection screen. An augment automatically provided based on champion level or round number doesn't have a source.
+            - （可选）位阶：整个选择界面的位阶。当选择界面没有固定的位阶时，如荣誉嘉宾萨科，且每个根选项都有位阶时，则不应指定此项。<br>(Optional) Tier: The tier of the whole selection screen. When a selection screen doesn't have a fixed tier, like under the influence of GoH Shaco, and each root option has a tier, then the user shouldn't specify it.
+            - 选项：用顿号分隔。通过解析选项树方法进行处理。<br>Options: Delimited by commas. Handled by `parse_option_tree` method.
+        :type selection_text: str
+        :param valid_sources: 预定义的有效来源集合。用于检验时间轴文本中的来源的合法性。<br>A pre-defined set of selection screens' sources. Used to verify the validity of the source of the selection screen in the timeline text.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type valid_sources: set[str]
+        :param source_map: 来源标准化字典。<br>Source normalization dictionary.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :param valid_tiers: 预定义的有效位阶集合。用于检验时间轴文本中的位阶的合法性。<br>A pre-defined set of random elements' tiers. Used to verify the validity of the tier of the random element in the timeline text.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type valid_tiers: set[str]
+        :param tier_map: 位阶标准化字典。除了规范大小写之外，还负责将数字字符串转化成相应的位阶。<br>Tier normalization dictionary. Apart from standardizing the cases, it also transform a number string into the corresponding tier.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type tier_map: dict[str, str]
+        :param valid_names: 预定义的有效随机元素名称集合。用于检验时间轴文本中的随机元素的名称的合法性。<br>A pre-defined set of random elements' names. Used to verify the validity of the name of the random element in the timeline text.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type valid_names: set[str]
+        :param elementId_name_map: 从随机元素的名称到代码的映射字典。<br>A map from random elements' names to ids.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type elementId_name_map: dict[str, str]
+        :param tier: 随机元素的位阶。必须是内部代码。<br>A random element's tier. Must be an internal id.
+
+            该参数仅在数据类型为属性锻造器时生效。<br>This parameter takes effect only when the data type is stat anvil.
+        :type tier: str
+        :param line_index: 行索引。主要用于定位异常。默认为0，表示第一行。<br>Line index. Mainly used to locate the exception. The default value is 0, which means the first line.
+        :type line_index: int
+        :return: 一个三元组。<br>A three-tuple.
+        
+            第一个元素是状态码。状态码的个位见选项词法分析方法。状态码的十位含义如下：<br>The first element is the status code. Refer to `parse_option` method for the meaning of the ones place of the status code. The meanings of the tens place of the status code are as follows:
+            - 0: 成功加载得到选择行为。<br>Selection behavior is successfully loaded.
+            - 1: 正则表达式未识别到模式。<br>The regular expression fails to match any pattern.
+            - 2: 选择行为存在逻辑错误。<br>A logical mistake exists in the selection behavior.
+            
+            第二个元素是一个选择行为列表。如果未识别到选择界面或者选项识别和建树的过程中出现任何异常，则返回空对象。<br>The second element is a seletion behavior list. If no selection behavior is matched, or any exception occurs to option identification and tree building, then None is returned.
+            
+            第三个元素是异常结构体，存储异常类型及其出现位置。<br>The third element is the error structure, which stores the error types and their locations.
+            
+            状态码只对单次调用生效。如果需要汇总异常，请使用异常结构体。<br>Status code only applies to single call. To summarize the errors, please use the error structure.
+        :rtype: tuple[int, Optional[list[Selection]], dict[str, int | tuple[int, ...]]]
+        '''
+        pass
 
 class LoLRandomElementSequence:
     VALID_TIERS_STR: set[str] = {"Silver", "Gold", "Prismatic", "Sheenglow"} #存储所有合法的位阶（Store all valid tiers）
