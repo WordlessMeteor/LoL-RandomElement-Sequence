@@ -572,10 +572,12 @@ class TimelineParser:
             self.pSelection: re.Pattern[str] = self.pSelectionZH
             self.pOption: re.Pattern[str] = self.pOptionZH
             self.separator: str = self.SEPARATOR_ZH
+            self.hyphen: str = self.HYPHEN_ZH
         else:
             self.pSelection = self.pSelectionEN
             self.pOption = self.pOptionEN
             self.separator = self.SEPARATOR_EN
+            self.hyphen = self.HYPHEN_EN
     
     def set_locale(self, locale: Locale) -> None:
         '''
@@ -604,8 +606,8 @@ class TimelineParser:
         '''
         判断用户输入的随机元素的位阶是否有效。<br>Judge whether the random element's tier from user input is valid.
         
-        :param anvil_tier: 随机元素的位阶。<br>The tier of a random element.
-        :type anvil_tier: str
+        :param tier: 随机元素的位阶。<br>The tier of a random element.
+        :type tier: str
         :param valid_tiers: 预定义的有效位阶集合。<br>A pre-defined set of random elements' tiers.
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
@@ -697,12 +699,25 @@ class TimelineParser:
         '''
         return tier_map[int(rarity) if self.useInternalName and rarity.isdigit() else rarity.lower()] #事先已经使用`isValidElementTier`方法检验过位阶（Tier has already been verified through `isValidElementTier` method）
     
+    def get_tier_name(self, tier: str, tier_map: dict[str, str | int]) -> str:
+        '''
+        将程序内部使用的位阶转化为时间轴文本中的位阶。<br>Transform a selection screen tier into the tier of the timeline text.
+        
+        :param tier: 程序内部使用的位阶。<br>Internally used tier.
+        :type tier: str
+        :param tier_map: 位阶还原字典。键是位阶内部代码，值是本地化文本。<br>Tier restoration dictionary. Each key is an internal id and each value is a localized text.
+        :type tier_map: dict[str, str | int]
+        :return: 适用于时间轴文本的位阶。<br>Tier suitable for the timeline text.
+        :rtype: str
+        '''
+        return str(tier_map[tier])
+    
     def normalize_elementId(self, name: str, elementId_name_map: dict[str, str], tier: str = "") -> str:
         '''
-        将时间轴文本的随机元素的名称转化为随机元素的代码。<br>Transform an random element's name in timeline text into an random element id.
+        将时间轴文本的随机元素的名称转化为随机元素的代码。<br>Transform a random element's name in timeline text into a random element id.
         
-        :param anvil_name: 随机元素的名称。可以是本地化名称或内部代码，不区分大小写。<br>An random element's name. It can be either a localized name or an internal id and is case-insensitive.
-        :type anvil_name: str
+        :param name: 随机元素的名称。可以是本地化名称或内部代码，不区分大小写。<br>a random element's name. It can be either a localized name or an internal id and is case-insensitive.
+        :type name: str
         :param elementId_name_map: 从随机元素的名称到代码的映射字典。<br>A map from random elements' names to ids.
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
@@ -714,15 +729,34 @@ class TimelineParser:
         :return: 随机元素的代码。<br>The random element's id.
         :rtype: str
         '''
-        if self.dType == "statanvil":
-            if self.useInternalName and name.lower() == "mrp" or not self.useInternalName and name.lower() in {"法术穿透碎片", "magic penetration shard"}:
-                if tier == "": #这里为了避免过多依赖其它类，所以没有声明非常严格的异常判断条件。但实际上它必须取`LoLRandomElementSequence.VALID_TIERS_STR`中的一个值，且大小写相匹配（To avoid depending on other classes too much, here I don't use a very strict condition. But actually, it must be a value of `LoLRandomElementSequence.VALID_TIERS_STR` with correct casing）
-                    raise ValueError('Invalid element tier. Expected one of "Silver", "Gold", "Prismatic" and "Sheenglow".')
-                return "MRPP" if tier == "Prismatic" else "MRPF"
-            else:
-                return elementId_name_map[name.lower()]
+        if self.dType == "statanvil" and (self.useInternalName and name.lower() == "mrp" or not self.useInternalName and name.lower() in {"法术穿透碎片", "magic penetration shard"}):
+            if tier == "": #这里为了避免过多依赖其它类，所以没有声明非常严格的异常判断条件。但实际上它必须取`LoLRandomElementSequence.VALID_TIERS_STR`中的一个值，且大小写相匹配（To avoid depending on other classes too much, here I don't use a very strict condition. But actually, it must be a value of `LoLRandomElementSequence.VALID_TIERS_STR` with correct casing）
+                raise ValueError('Invalid element tier. Expected one of "Silver", "Gold", "Prismatic" and "Sheenglow".')
+            return "MRPP" if tier == "Prismatic" else "MRPF"
         else:
             return elementId_name_map[name.lower()]
+    
+    def get_element_name(self, elementId: str, elementName_id_map: dict[str, str]) -> str:
+        '''
+        将随机元素代码转化为时间轴文本中的随机元素的名称。<br>Transform a random element's id into the random element's name for timeline text.
+        
+        :param elementId: 随机元素的识别码。<br>The random element's id.
+        :type elementId: str
+        :param elementName_id_map: 从随机元素的代码到名称的映射字典。<br>A map from random elements' ids to names.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type elementName_id_map: dict[str, str]
+        :return: 适用于时间轴文本的随机元素的本地化名称。<br>The random element's name for timeline text.
+        :rtype: str
+        '''
+        if self.dType == "statanvil" and (elementId == "MRPP" or elementId == "MRPF"):
+            if self.useInternalName:
+                element_name: str = "MRP"
+            else:
+                element_name = "法术穿透碎片" if self.locale == "zh_CN" else "Magic Penetration Shard"
+        else:
+            element_name = elementName_id_map[elementId]
+        return element_name
     
     #定义词法分析方法族（Define parsing method family）
     def parse_option(self, option_text: str, valid_tiers: set[str | int], tier_map: dict[str | int, str], valid_names: set[str], elementId_name_map: dict[str, str], parent_tier: Optional[str], line_index: int = 0, option_index_path: tuple[int, ...] = (0, )) -> tuple[int, Optional[Option], dict[str, tuple[int, ...]]]:
@@ -1094,6 +1128,119 @@ class TimelineParser:
         else:
             error_struct["SELECTION_NOT_MATCHED"] = error_location
             return (4, None, error_struct)
+    
+    #定义导出方法族（Define export method family）
+    def export_option(self, option: Option, tier_map: dict[str, str | int], elementName_id_map: dict[str, str]) -> str:
+        '''
+        将一个独立选项导出为时间轴文本。<br>Export an individual option as timeline text.
+        
+        这个方法与`parse_option`方法互为逆运算。<br>This method is the inverse operation of `parse_option` method.
+        
+        :param option: 独立选项。<br>An individual option.
+        
+            一个独立选项包括独立位阶、识别码、取值和已选择等字段，但是不包含派生和突变字段。<br>An individual option includes tier, id, value and picked fields, but doesn't include derivation and mutation fields.
+        :type option: Option
+        :param tier_map: 位阶还原字典。<br>Tier restoration dictionary.
+        
+            在指定`useInternalName`属性为真时，如果用户需要返回位阶字符串，用户可以提供一个键值完全相同的字典。<br>When the `useInternalName` attribute is set to True, if the user needs to return the tier string, the user can provide a dictionary with identical keys and values.
+        :type tier_map: dict[str, str | int]
+        :param elementName_id_map: 从随机元素的代码到名称的映射字典。<br>A map from random elements' ids to names.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+            
+            在指定`useInternalName`属性为真时，用户可以提供一个键值完全相同的字典。<br>When the `useInternalName` attribute is set to True, the user can provide a dictionary with identical keys and values.
+        :type elementName_id_map: dict[str, str]
+        :return: 独立选项的时间轴文本。<br>The timeline text of the individual option.
+        :rtype: str
+        '''
+        #识别码（Identifier）
+        elementId: str = option["id"]
+        option_name: str = self.get_element_name(elementId, elementName_id_map)
+        #位阶（Tier）
+        option_rarity: Optional[str] = self.get_tier_name(option["tier"], tier_map) if "tier" in option else None
+        option_tier_str: str = "" if option_rarity is None else f"{option_rarity}{self.hyphen}"
+        #取值（Value）
+        option_value: float = option.get("value", 0) #注意，没写数值的锻造器，其数值应当被认为是1。但是这里为了不让其显示，将第二个参数设置成0（Note that the value of anvils which don't write values out should be 1. However, in order not to display it, the second parameter is set to 0）
+        option_value_str: str = "" if option_value == 0 else f"（{option_value}）" if self.locale == "zh_CN" else f" ({option_value})"
+        #已选择标记（Picked symbol）
+        option_picked: bool = option.get("picked", False)
+        option_picked_str: str = "" if not option_picked else "（√）" if self.locale == "zh_CN" else " (√)"
+        #汇总（Summary）
+        option_text: str = f"{option_tier_str}{option_name}{option_value_str}{option_picked_str}"
+        return option_text
+    
+    def export_option_tree(self, option: Option, tier_map: dict[str, str | int], elementName_id_map: dict[str, str]) -> str:
+        '''
+        将一个涉及重随或质变的选项导出为时间轴文本。<br>Export an option that may involve transmutation or mutation into a piece of timeline text.
+        
+        该方法通过对选项树执行前序遍历，逐个生成选项文本中的每一个独立选项，并用合适的关系符号连接。<br>This method performs a pre-order traversal of the option tree, generating each individual option in the option text one by one and connecting them with appropriate relation symbols.
+        
+        这个方法与`parse_option_tree`方法互为逆运算。<br>This method is the inverse operation of `parse_option_tree` method.
+        
+        :param option: 可能涉及重随或质变的选项。<br>An option that may involve transmutation or mutation.
+        :type option: Option
+        :param tier_map: 位阶还原字典。<br>Tier restoration dictionary.
+        
+            在指定`useInternalName`属性为真时，如果用户需要返回位阶字符串，用户可以提供一个键值完全相同的字典。<br>When the `useInternalName` attribute is set to True, if the user needs to return the tier string, the user can provide a dictionary with identical keys and values.
+        :type tier_map: dict[str, str | int]
+        :param elementName_id_map: 从随机元素的代码到名称的映射字典。<br>A map from random elements' ids to names.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+            
+            在指定`useInternalName`属性为真时，用户可以提供一个键值完全相同的字典。<br>When the `useInternalName` attribute is set to True, the user can provide a dictionary with identical keys and values.
+        :type elementName_id_map: dict[str, str]
+        :return: 选项树的时间轴文本，包含质变和突变信息。<br>The timeline text of the option tree that may involve transmutation and mutation information.
+        :rtype: str
+        '''
+        option_text: str = self.export_option(option, tier_map, elementName_id_map) #独立选项文本（Individual option text）
+        separator: str = "+" if self.locale == "zh_CN" else " + "
+        if "derivation" in option:
+            derivation_text: str = separator.join(list(map(lambda x: self.export_option_tree(x, tier_map, elementName_id_map), option["derivation"])))
+            option_text += f"→（{derivation_text}）" if self.locale == "zh_CN" else f" -> ({derivation_text})"
+        return option_text
+    
+    def export_selection(self, selection: Selection, source_map: dict[str, str], tier_map: dict[str, str | int], elementName_id_map: dict[str, str], index: Optional[int] = None) -> str:
+        '''
+        将一段选择数据导出为时间轴文本。<br>Export a piece of selection data into the timeline text.
+        
+        :param selection: 选择数据。<br>A piece of selection data.
+        :type selection: Selection
+        :param source_map: 来源还原字典。键是内部名称，值是本地化文本。<br>Source restoration dictionary. The key is the internal name, and the value is the localized text.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type source_map: dict[str, str]
+        :param tier_map: 位阶还原字典。<br>Tier restoration dictionary.
+        
+            在指定`useInternalName`属性为真时，如果用户需要返回位阶字符串，用户可以提供一个键值完全相同的字典。<br>When the `useInternalName` attribute is set to True, if the user needs to return the tier string, the user can provide a dictionary with identical keys and values.
+        :type tier_map: dict[str, str | int]
+        :param elementName_id_map: 从随机元素的代码到名称的映射字典。<br>A map from random elements' ids to names.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+            
+            在指定`useInternalName`属性为真时，用户可以提供一个键值完全相同的字典。<br>When the `useInternalName` attribute is set to True, the user can provide a dictionary with identical keys and values.
+        :type elementName_id_map: dict[str, str]
+        :param index: 选择行为的索引。如果未指定，则导出的时间轴文本中不包含索引。<br>The index of the selection behavior. If it's not specified, then the exported timeline text won't include the index information.
+        :type index: int
+        :return: 选择行为的时间轴文本，包含质变和突变信息。<br>The timeline text of the selection behavior.
+        :rtype: str
+        '''
+        #序号（Index）
+        index_str: str = "" if index is None else f"（{index}）" if self.locale == "zh_CN" else f"({index}) "
+        #来源（Source）
+        sourceKey: str = selection["source"]
+        source: str = sourceKey if self.useInternalName else source_map[sourceKey]
+        source_str: str = f"（{source}）" if self.locale == "zh_CN" else f"({source}) "
+        #位阶（Tier）
+        rarity: Optional[str] = self.get_tier_name(selection["tier"], tier_map) if "tier" in selection else None
+        selection_tier_str: str = "" if rarity is None else f"（{rarity}）" if self.locale == "zh_CN" else f"({rarity}) "
+        #选项部分（Option part）
+        separator: str = self.separator
+        if self.locale == "en_US":
+            separator += " "
+        options_text: str = separator.join(list(map(lambda x: self.export_option_tree(x, tier_map, elementName_id_map), selection["selections"])))
+        #汇总（Summary）
+        record: str = f"{index_str}{source_str}{selection_tier_str}{options_text}"
+        return record
 
 class LoLRandomElementSequence:
     VALID_TIERS_STR: set[str] = {"Silver", "Gold", "Prismatic", "Sheenglow"} #存储所有合法的位阶（Store all valid tiers）
@@ -1920,112 +2067,24 @@ class StatAnvilSequence(LoLRandomElementSequence):
         self.extend(selections, elementId_map = None)
     
     def export_timeline(self, useInternalName: bool = False, useIntegerTier: bool = False, locale: Locale = "zh_CN") -> str:
-        PICKED_SYMBOL: str = "（√）" if locale == "zh_CN" else " (√)"
-        TRANSFORM_SYMBOL_ZH: str = "→"
-        TRANSFORM_SYMBOL_EN: str = "->"
-        AND_SYMBOL_ZH: str = "+"
-        AND_SYMBOL_EN: str = " + "
-        AND_SYMBOL: str = AND_SYMBOL_ZH if locale == "zh_CN" else AND_SYMBOL_EN
-        SEPARATOR_ZH: str = "、"
-        SEPARATOR_EN: str = ","
-        SEPARATOR: str = SEPARATOR_ZH if locale == "zh_CN" else SEPARATOR_EN
-        HYPHEN_ZH: str = "—"
-        HYPHEN_EN: str = "-"
-        HYPHEN: str = HYPHEN_ZH if locale == "zh_CN" else HYPHEN_EN
-        TIER_MAP: dict[str, int] = {value: key for key, value in self.TIER_MAP.items()} #交换位阶映射的键值对（Exchange the keys and values of tier mapping）
-        def get_tier_name(tier: Optional[str]) -> Optional[str]:
-            '''
-            将选择界面位阶转化为时间轴文本的位阶。<br>Transform a selection screen tier into the tier in timeline text.
-            
-            在某种程度上，该函数和`parse`方法中的`normalize_tier`函数互为逆运算。<br>To some degree, this function is an inverse operation of the `normalize_tier` function in `parse` method.
-            
-            :param tier: 程序内部存储的选择界面位阶。<br>Internally stored selection screen tier.
-            :type tier: Optional[str]
-            :return: 输出为时间轴文本的位阶。<br>Tier output to timeline text.
-            :rtype: Optional[str]
-            '''
-            if tier is None:
-                rarity: Optional[str] = None
-            else:
-                if useInternalName:
-                    if useIntegerTier:
-                        rarity = str(TIER_MAP[tier])
-                    else:
-                        rarity = tier
-                else:
-                    rarity = self.TIER_STRINGTABLE[tier][locale]
-            return rarity
-        
-        def get_anvil_name(anvilId: str) -> str:
-            '''
-            将属性锻造器代码转化为时间轴文本中的属性锻造器名称。<br>Transform a stat anvil id into a stat anvil name in timeline text.
-            
-            在某种程度上，该函数和`parse`方法中的`normalize_anvilId`函数互为逆运算。不同的是，这个函数不需要接收位阶参数。这是因为在锻造器类型字符串常量池中，不论位阶如何，每个锻造器代码都能唯一对应到一个本地化名称。<br>To some degree, this function is an inverse operation of the `normalize_anvilId` function in `parse` method. What's different from that function is that this function doesn't receive a `anvil_tier` parameter. This is because in `cls.ANVILTYPE_STRINGTABLE`, no matter what the tier is, each anvil id can uniquely correspond to a localized name.
-            
-            :param anvilId: 属性锻造器代码。<br>A stat anvil's id.
-            :type anvilId: str
-            :return: 属性锻造器名称。<br>The stat anvil's name.
-            :rtype: str
-            '''
-            if useInternalName:
-                if anvilId == "MRPF" or anvilId == "MRPP":
-                    anvil_name: str = "MRP"
-                else:
-                    anvil_name = anvilId
-            else:
-                if anvilId == "MRPF" or anvilId == "MRPP":
-                    anvil_name = "法术穿透碎片" if locale == "zh_CN" else "Magic Penetration Shard"
-                else:
-                    anvil_name = self.ANVILTYPE_STRINGTABLE[anvilId][locale]
-            return anvil_name
+        #准备一些对应关系，用于还原时间轴文本（Prepare some mappings to restore the timeline text）
+        if useInternalName:
+            source_map: dict[str, str] = {key: key for key in self.ANVILSOURCE_STRINGTABLE}
+            tier_map: dict[str, str | int] = {value: key for key, value in self.TIER_MAP.items()} if useIntegerTier else {key: key for key in self.VALID_TIERS_STR}
+            elementName_id_map: dict[str, str] = {value: key for key, value in self.ANVILTYPE_STRINGTABLE}
+        else:
+            source_map = {key: value[locale] for key, value in self.ANVILSOURCE_STRINGTABLE.items()}
+            tier_map = {key: value[locale] for key, value in self.TIER_STRINGTABLE.items()}
+            elementName_id_map = {key: value[locale] for key, value in self.ANVILTYPE_STRINGTABLE.items()}
+        #导出时间轴文本（Export timeline）
+        parser: TimelineParser = TimelineParser("statanvil", locale = locale, useInternalName = useInternalName)
         result: str = "" #初始化结果字符串（Initialize the result string）
         for i, selection in enumerate(self.selections):
             if selection["action"] != "select" and i != len(self.selections) - 1: #导出结果时，将供应和选择行为导出为一行。同时，如果最后一条记录是供应行为，也应单独导出，例如在水晶枢纽爆炸时购买了一个属性锻造器但是没有选择。这要求原始数据是合理的（When the program is going to export the result, the supply and select actions should be exported into one line. Meanwhile, if the final record is a supply action, it should also be exported, for example a player buys a stat anvil but never select it even if the Nexus explodes. This requires the source data are legal）
                 continue
             #序号（Index）
             index: int = i // 2 + 1
-            #来源（Source）
-            sourceKey: str = selection["source"]
-            source: str = sourceKey if useInternalName else self.ANVILSOURCE_STRINGTABLE[sourceKey][locale]
-            #位阶（Tier）
-            rarity: Optional[str] = get_tier_name(selection.get("tier", None))
-            #属性锻造器（Stat anvils）
-            anvils_str: list[str] = []
-            for anvil in selection["selections"]:
-                anvil_id: str = anvil["id"]
-                anvil_rarity: Optional[str] = get_tier_name(anvil.get("tier", None))
-                if anvil_rarity is None:
-                    if rarity is None:
-                        print("选择界面位阶和选项位阶都为空。请联系开发人员修复程序。\nBoth the selection tier and the option tier are None. Please contact the developer to fix the program.")
-                        return ""
-                    else:
-                        option_rarity: str = rarity
-                else:
-                    option_rarity = anvil_rarity
-                anvil_rarity_str: str = "" if option_rarity == rarity else f"{option_rarity}{HYPHEN}"
-                anvil_name: str = get_anvil_name(anvil_id)
-                anvil_value: float = anvil.get("value", 0) #注意，没写数值的锻造器，其数值应当被认为是1。但是这里为了不让其显示，将第二个参数设置成0（Note that the value of anvils which don't write values out should be 1. However, in order not to display it, the second parameter is set to 0）
-                anvil_value_str: str = "" if anvil_value == 0 else f"（{anvil_value}）" if locale == "zh_CN" else f" ({anvil_value})"
-                anvil_picked: bool = anvil.get("picked", False)
-                anvil_picked_str: str = PICKED_SYMBOL if anvil_picked else ""
-                if anvil_picked:
-                    if "derivation" in anvil:
-                        transmute_anvilIds: list[str] = list(map(lambda x: x["id"], anvil["derivation"]))
-                        transmute_anvil_names: list[str] = list(map(get_anvil_name, transmute_anvilIds))
-                        anvil_derivation: str = AND_SYMBOL.join(transmute_anvil_names)
-                        anvil_derivation_str: str = f"{TRANSFORM_SYMBOL_ZH}{anvil_derivation}" if locale == "zh_CN" else f"{TRANSFORM_SYMBOL_EN} {anvil_derivation}"
-                    else:
-                        anvil_derivation_str = ""
-                else:
-                    anvil_derivation_str = ""
-                anvil_str: str = f"{anvil_rarity_str}{anvil_name}{anvil_value_str}{anvil_picked_str}{anvil_derivation_str}"
-                anvils_str.append(anvil_str)
-            anvil_part: str = SEPARATOR.join(anvils_str)
-            #赋值（Assignment）
-            if locale == "zh_CN":
-                record: str = f"（{index}）（{source}）（{rarity}）{anvil_part}"
-            else:
-                record = f"({index}) ({source}) ({rarity}) {anvil_part}"
+            record: str = parser.export_selection(selection, source_map, tier_map, elementName_id_map, index = index)
             result += record + "\n"
         return result
     
