@@ -501,7 +501,7 @@ class TimelineParser:
     OPTION_ZH: str = rf"(?:{TIER_ZH}{HYPHEN_ZH})?{NAME_CHAR_ZH}\s*(?:（{_sNumber}）)?\s*(?:{PICKED_SYMBOL_ZH})?" #初步识别整个锻造器的部分（First, identify the whole anvil part）
     OPTION_EN: str = rf"(?:{TIER_EN}{HYPHEN_EN})?{NAME_CHAR_EN}\s*(?:（{_sNumber}）)?\s*(?:{PICKED_SYMBOL_EN})?"
     OPTION_LABEL_ZH: str = rf"(?:(?P<tier>{TIER_ZH}){HYPHEN_ZH})?(?P<name>{NAME_CHAR_ZH})\s*(?:（(?P<value>{_sNumber})）)?\s*(?P<picked>{PICKED_SYMBOL_ZH})?" #初步识别整个锻造器的部分（First, identify the whole anvil part）
-    OPTION_LABEL_EN: str = rf"(?:(?P<tier>{TIER_EN}){HYPHEN_EN})?(?P<name>{NAME_CHAR_EN})\s*(?:（(?P<value>{_sNumber})）)?\s*(?P<picked>{PICKED_SYMBOL_EN})?"
+    OPTION_LABEL_EN: str = rf"(?:(?P<tier>{TIER_EN}){HYPHEN_EN})?(?P<name>{NAME_CHAR_EN})\s*(?:\((?P<value>{_sNumber})\))?\s*(?P<picked>{PICKED_SYMBOL_EN})?"
     pOptionZH: re.Pattern[str] = re.compile(OPTION_LABEL_ZH)
     pOptionEN: re.Pattern[str] = re.compile(OPTION_LABEL_EN)
     ##选项分隔（Option delimiter）
@@ -600,7 +600,7 @@ class TimelineParser:
         self.useInternalName: bool = useInternalName
     
     #定义时间轴文本检验方法（Define timeline text verification methods）
-    def isValidElementTier(self, tier: str, valid_tiers: set[str]) -> bool:
+    def isValidElementTier(self, tier: str, valid_tiers: set[str | int]) -> bool:
         '''
         判断用户输入的随机元素的位阶是否有效。<br>Judge whether the random element's tier from user input is valid.
         
@@ -609,11 +609,11 @@ class TimelineParser:
         :param valid_tiers: 预定义的有效位阶集合。<br>A pre-defined set of random elements' tiers.
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
-        :type valid_tiers: set[str]
+        :type valid_tiers: set[str | int]
         :return: 随机元素的位阶的有效性。<br>Validity of the random element's tier.
         :rtype: bool
         '''
-        return tier.lower() in valid_tiers
+        return self.useInternalName and tier.isdigit() and int(tier) in valid_tiers or tier.lower() in valid_tiers
     
     def isValidElementName(self, name: str, valid_names: set[str]) -> bool:
         '''
@@ -679,10 +679,10 @@ class TimelineParser:
         :return: 选择界面的每个根选项是否都能落实其具体的位阶。<br>Whether each root option in a selection screen has a specific tier.
         :rtype: bool
         '''
-        return selection.get("tier") is not None or any(map(lambda x: x.get("tier") is None, selection["selections"]))
+        return selection.get("tier") is not None or not any(map(lambda x: x.get("tier") is None, selection["selections"]))
     
     #定义随机元素属性标准化方法（Define random element attribute normalization methods）
-    def normalize_tier(self, rarity: str, tier_map: dict[str, str]) -> str:
+    def normalize_tier(self, rarity: str, tier_map: dict[str | int, str]) -> str:
         '''
         将时间轴文本中的位阶转化为程序内部使用的位阶。<br>Transform a tier in timeline text into the internally used tier.
         
@@ -691,11 +691,11 @@ class TimelineParser:
         :param tier_map: 位阶标准化字典。键是小写形式，值是标准大小写形式。<br>Tier normalization dictionary. Keys are all lower and values are in standard casing.
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
-        :type tier_map: dict[str, str]
+        :type tier_map: dict[str | int, str]
         :return: 程序内部使用的位阶。<br>Internally used tier.
         :rtype: str
         '''
-        return tier_map[rarity.lower()] #事先已经使用`isValidElementTier`方法检验过位阶（Tier has already been verified through `isValidElementTier` method）
+        return tier_map[int(rarity) if self.useInternalName and rarity.isdigit() else rarity.lower()] #事先已经使用`isValidElementTier`方法检验过位阶（Tier has already been verified through `isValidElementTier` method）
     
     def normalize_elementId(self, name: str, elementId_name_map: dict[str, str], tier: str = "") -> str:
         '''
@@ -725,7 +725,7 @@ class TimelineParser:
             return elementId_name_map[name.lower()]
     
     #定义词法分析方法族（Define parsing method family）
-    def parse_option(self, option_text: str, valid_tiers: set[str], tier_map: dict[str, str], valid_names: set[str], elementId_name_map: dict[str, str], parent_tier: Optional[str], line_index: int = 0, option_index_path: tuple[int, ...] = (0, )) -> tuple[int, Optional[Option], dict[str, tuple[int, ...]]]:
+    def parse_option(self, option_text: str, valid_tiers: set[str | int], tier_map: dict[str | int, str], valid_names: set[str], elementId_name_map: dict[str, str], parent_tier: Optional[str], line_index: int = 0, option_index_path: tuple[int, ...] = (0, )) -> tuple[int, Optional[Option], dict[str, tuple[int, ...]]]:
         '''
         将一个选项的时间轴文本加载成选项对象。<br>Load the timeline text of an option into an `Option` object.
         
@@ -745,11 +745,11 @@ class TimelineParser:
         :param valid_tiers: 预定义的有效位阶集合。用于检验选项文本中的位阶的合法性。<br>A pre-defined set of random elements' tiers. Used to verify the validity of the tier of the random element in the option text.
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
-        :type valid_tiers: set[str]
+        :type valid_tiers: set[str | int]
         :param tier_map: 位阶标准化字典。除了规范大小写之外，还负责将数字字符串转化成相应的位阶。<br>Tier normalization dictionary. Apart from standardizing the cases, it also transform a number string into the corresponding tier.
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
-        :type tier_map: dict[str, str]
+        :type tier_map: dict[str | int, str]
         :param valid_names: 预定义的有效随机元素名称集合。用于检验选项文本中的随机元素的名称的合法性。<br>A pre-defined set of random elements' names. Used to verify the validity of the name of the random element in the option text.
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
@@ -783,8 +783,8 @@ class TimelineParser:
         :rtype: tuple[int, Optional[Option], dict[str, tuple[int, ...]]]
         '''
         error_struct: dict[str, tuple[int, ...]] = {}
-        error_location: tuple[int, ...] = (line_index + 1, *list(map(lambda x: x + 1, option_index_path)))
-        if (matchObj := self.pOption.search(option_text)):
+        error_location: tuple[int, ...] = (line_index, *option_index_path)
+        if (matchObj := self.pOption.search(option_text.lower())):
             groups_option: dict[str, Any] = matchObj.groupdict()
             rarity: Optional[str] = groups_option["tier"] #选项的独特位阶。如果是None，则沿用选择界面的位阶（The unique tier of the option. If it's None, then the tier of the selection screen will be used）
             name: str = groups_option["name"] #选项的本地化名称（The option's localized name）
@@ -822,10 +822,10 @@ class TimelineParser:
                     error_struct["INVALID_NAME"] = error_location
                 return (2, None, error_struct)
         else:
-            error_struct["NOT_MATCHED"] = error_location
+            error_struct["OPTION_NOT_MATCHED"] = error_location
             return (1, None, error_struct)
     
-    def parse_option_tree(self, option_text: str, valid_tiers: set[str], tier_map: dict[str, str], valid_names: set[str], elementId_name_map: dict[str, str], tier: Optional[str], line_index: int = 0, option_index: int = 0) -> tuple[int, Optional[Option], dict[str, tuple[int, ...]]]:
+    def parse_option_tree(self, option_text: str, valid_tiers: set[str | int], tier_map: dict[str | int, str], valid_names: set[str], elementId_name_map: dict[str, str], tier: Optional[str], line_index: int = 0, option_index: int = 0) -> tuple[int, Optional[Option], dict[str, tuple[int, ...]]]:
         '''
         将一个涉及重随或质变的选项文本加载成选项对象。<br>Load the timeline text of an option that may involve reroll or transmutation into an `Option` object.
         
@@ -845,11 +845,11 @@ class TimelineParser:
         :param valid_tiers: 预定义的有效位阶集合。用于检验选项文本中的位阶的合法性。<br>A pre-defined set of random elements' tiers. Used to verify the validity of the tier of the random element in the option text.
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
-        :type valid_tiers: set[str]
+        :type valid_tiers: set[str | int]
         :param tier_map: 位阶标准化字典。除了规范大小写之外，还负责将数字字符串转化成相应的位阶。<br>Tier normalization dictionary. Apart from standardizing the cases, it also transform a number string into the corresponding tier.
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
-        :type tier_map: dict[str, str]
+        :type tier_map: dict[str | int, str]
         :param valid_names: 预定义的有效随机元素名称集合。用于检验选项文本中的随机元素的名称的合法性。<br>A pre-defined set of random elements' names. Used to verify the validity of the name of the random element in the option text.
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
@@ -880,17 +880,49 @@ class TimelineParser:
             状态码只对单次调用生效。如果需要汇总异常，请使用异常结构体。<br>Status code only applies to single call. To summarize the errors, please use the error structure.
         :rtype: tuple[int, Optional[Option], dict[str, tuple[int, ...]]]
         '''
-        option_text = option_text.strip().replace("->", "→") #将占用两个字符的英文质变符号替换为一个字符，以简化后续讨论（Replace the transmutation symbol that takes up two characters with one character to simplify subsequent discussion）
-        index_stack: list[int] = [0] #存储当前正在处理的选项的各级索引。初始状态为第一个根选项。用于定位异常（Store each level's index of the currently handled option. The initial status is the first root option. Used to locate the exception）
+        #参数预处理（Parameter preprocessing）
+        option_text = option_text.lower().strip().replace("->", "→") #将占用两个字符的英文质变符号替换为一个字符，以简化后续讨论（Replace the transmutation symbol that takes up two characters with one character to simplify subsequent discussion）
+        #定义一些正则表达式，用于区分作为正文的一部分的括号和作为关系符号的括号（Define some regular expressions to distinguish parentheses as a part of the content from those as relation symbols）
+        pNumberZH: re.Pattern[str] = re.compile(rf"（\s*{self._sNumber}\s*）")
+        pNumberEN: re.Pattern[str] = re.compile(rf"\(\s*{self._sNumber}\s*\)")
+        pNumber: re.Pattern[str] = pNumberZH if self.locale == "zh_CN" else pNumberEN
+        pPickedSymbolZH: re.Pattern[str] = re.compile(self.PICKED_SYMBOL_ZH)
+        pPickedSymbolEN: re.Pattern[str] = re.compile(self.PICKED_SYMBOL_EN)
+        pPickedSymbol: re.Pattern[str] = pPickedSymbolZH if self.locale == "zh_CN" else pPickedSymbolEN
+        content_bracket_patterns: list[re.Pattern[str]] = [pNumber, pPickedSymbol] #被这些正则表达式识别到的括号一律属于选项的正文部分（Any parenthesis identified by any of these regular expressions is treated as a part of the option's content）
+        #定义一些函数，判断括号是不是作为选项的正文的一部分（Define some function to judge whether a parenthesis is a part of the option's content）
+        def isContent_leftBracket(index: int) -> bool:
+            '''
+            判断左圆括号是不是选项的正文的一部分，而不是关系符号。<br>Judge whether a left parenthesis is a part of the option's content instead of a relation symbol.
+            
+            :param index: 左圆括号的位置。<br>The location of the left parenthesis.
+            :type index: int
+            :return: 指定位置的左圆括号是不是选项的正文的一部分。<br>Whether the left parenthesis is a part of the option's content.
+            :rtype: bool
+            '''
+            return (option_text[index] == "（" or option_text[index] == "(") and any(map(lambda x: (matchObj := x.search(option_text[index:])) and matchObj.start() == 0, content_bracket_patterns))
+        
+        def isContent_rightBracket(index: int) -> bool:
+            '''
+            判断右圆括号是不是选项的正文的一部分，而不是关系符号。<br>Judge whether a right parenthesis is a part of the option's content instead of a relation symbol.
+            
+            :param index: 右圆括号的位置。<br>The location of the right parenthesis.
+            :type index: int
+            :return: 指定位置的右圆括号是不是选项的正文的一部分。<br>Whether the right parenthesis is a part of the option's content.
+            :rtype: bool
+            '''
+            return (option_text[index] == "）" or option_text[index] == ")") and any(map(lambda x: (matchObjs := list(x.finditer(option_text[:i + 1]))) and len(matchObjs) > 0 and matchObjs[-1].end() == index + 1, content_bracket_patterns))
+        #栈初始化（Stack initialization）
+        index_stack: list[int] = [] #存储当前正在处理的选项的各级索引。初始状态为第一个根选项。用于定位异常（Store each level's index of the currently handled option. The initial status is the first root option. Used to locate the exception）
         option_stack: list[Option] = [] #临时存储遍历到的选项。最后两个元素作为父结点和子结点的指针（Temporarily store traversed options. The final two elements are pointers to the parent node and the child node）
         tier_stack: list[Optional[str]] = [tier] #临时存储遍历到的位阶。用于确定子结点的位阶（Temporarily stores traversed tiers. Used to determine the child node's tier）
         option_text_tmp: str = "" #临时存储独立选项文本（Temporarily stores the individual option text）
         error_struct: dict[str, tuple[int, ...]] = {}
-        for char in option_text: #例如：“质变：混沌（√）→（终极刷新+回归基本功）”【For example: "Transmute: Chaos (√) -> (Ultimate Revolution + Back to Basics)"】
-            if char in {"→", "+", "）", ")"}: #标志一个独立选项的结束（Marks the end of an individual option）
-                #设置索引（Set the index）
-                if char in {"+", "）", ")"}: #兄弟结点（Sibling）
-                    index_stack[-1] += 1 #递增当前索引（Increment the current index）
+        error_location: tuple[int, ...] = (line_index, option_index)
+        for i, char in enumerate(option_text): #例如：“质变：混沌（√）→（终极刷新+回归基本功）”【For example: "Transmute: Chaos (√) -> (Ultimate Revolution + Back to Basics)"】
+            if isContent_leftBracket(i) or isContent_rightBracket(i): #作为正文部分的括号应当直接添加为独立选项文本的一部分（Parenthesis as a part of the content should be appended into the end of the individual option text）
+                option_text_tmp += char
+            elif char in {"→", "+", "）", ")"}: #标志一个独立选项的结束（Marks the end of an individual option）
                 #构建选项和设置父子关系（Construct the option and set the parent-child relationship）
                 if not ((char == "）" or char != ")") and option_text_tmp.strip() == ""): #在遇到两个连续的右括号时，独立选项文本会变成空字符串或一堆空格。此时不应对现存选项执行任何操作（When the program encounters two consecutive right parentheses, the individual option text will become an empty string or spaces. In that case, no operation should be performed to any present option）
                     #根据独立选项文本构建选项（Construct the option based on the individual option text）
@@ -909,9 +941,11 @@ class TimelineParser:
                             parent_option["derivation"] = []
                         parent_option["derivation"].append(option)
                 #回退指针（Roll back the pointer）
-                if char == "）" or char == ")": #遇到右括号则返回父结点（When the program encounters a right parenthesis, return to the parent node）
-                    index_stack.pop(-1)
                 if char in {"+", "）", ")"}:
+                    if char == "+": #兄弟结点（Sibling）
+                        index_stack[-1] += 1 #递增当前索引（Increment the current index）
+                    else:
+                        index_stack.pop(-1) #遇到右括号则返回父结点（When the program encounters a right parenthesis, return to the parent node）
                     option_stack.pop(-1) #即将处理同一层级的后一个结点或父节点。先将当前层级的最后一个结点清除（The next node of the same level or the parent node will be handled. Remove the last node of the current level）
                     tier_stack.pop(-1)
                 #重置选项文本（Reset option text）
@@ -921,22 +955,29 @@ class TimelineParser:
                 # option_text_tmp = "" #因为左括号是紧跟在质变或突变符号后的，所以没有必要执行这一步（Because the left parenthesis is next to the transmutation or mutation symbol, there's no need to perform this step）
             else:
                 option_text_tmp += char
+        else: #没有任何质变时执行此部分（This branch is executed when there's not any derivation）
+            if option_text_tmp.strip() != "":
+                status, option, error = self.parse_option(option_text_tmp.strip(), valid_tiers, tier_map, valid_names, elementId_name_map, tier_stack[-1], line_index = line_index, option_index_path = (option_index, *index_stack))
+                if option is None:
+                    return (status, None, error)
+                option_stack.append(option)
+                tier_stack.append(option.get("tier") or tier_stack[-1])
         if len(option_stack) == 1: #在选项文本合法的情况下，最后选项栈中一定有且仅有一个选项结点。它就是根结点（If the option text is legal, the option stack will contain exactly one option node - the root node）
             if self.isValidOptionTiers(option_stack[0]):
                 return (0, option_stack[0], error_struct)
             else:
-                error_struct["INVALID_TIER_TREE"] = (line_index, option_index)
+                error_struct["INVALID_TIER_TREE"] = error_location
                 return (3, None, error_struct)
         else:
-            error_struct["PROGRAM_DESIGN_FLAW"] = (line_index, option_index)
+            error_struct["PROGRAM_DESIGN_FLAW"] = error_location
             return (-1, None, error_struct)
     
-    def parse_selection(self, selection_text: str, valid_sources: set[str], source_map: dict[str, str], valid_tiers: set[str], tier_map: dict[str, str], valid_names: set[str], elementId_name_map: dict[str, str], line_index: int = 0) -> tuple[int, Optional[list[Selection]], dict[str, tuple[int, ...]]]:
+    def parse_selection(self, selection_text: str, valid_sources: set[str], source_map: dict[str, str], valid_tiers: set[str | int], tier_map: dict[str | int, str], valid_names: set[str], elementId_name_map: dict[str, str], line_index: int = 0) -> tuple[int, Optional[list[Selection]], dict[str, tuple[int, ...]]]:
         '''
         将一个选择行为的时间轴文本加载成选择对象。<br>Load the timeline text of a selection behavior into `Selection` objects.
         
         :param selection_text: 选择行为文本。<br>Selection behavior text.
-
+        
             一个选择行为由以下部分组成：<br>A selection behavior is composed of the following parts:
             - （已弃用）序号：表示该选择行为是时间轴的第几个。因为选择行为是一个个验证并存储到随机元素时间序列中的，而时间序列的数据结构是列表，实际使用的是列表的下标，即从0开始，所以序号信息会被丢失。<br>(Deprecated) Index: Indicates the position of a given selection behavior in the timeline. Because selection behaviors are verified and stored one by one into the random element sequence, which is implemented as a list, the actual storage relies on list indices starting from 0. Consequently, this index information will be lost.
             - （可选）来源：触发此选择界面的装备或事件的名称或代码。随等级或回合自动发放的强化符文没有来源。<br>(Optional) Source: The name or id of an item or an event that triggers this selection screen. An augment automatically provided based on champion level or round number doesn't have a source.
@@ -957,7 +998,7 @@ class TimelineParser:
         :param tier_map: 位阶标准化字典。除了规范大小写之外，还负责将数字字符串转化成相应的位阶。<br>Tier normalization dictionary. Apart from standardizing the cases, it also transform a number string into the corresponding tier.
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
-        :type tier_map: dict[str, str]
+        :type tier_map: dict[str | int, str]
         :param valid_names: 预定义的有效随机元素名称集合。用于检验时间轴文本中的随机元素的名称的合法性。<br>A pre-defined set of random elements' names. Used to verify the validity of the name of the random element in the timeline text.
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
@@ -988,7 +1029,7 @@ class TimelineParser:
         '''
         error_struct: dict[str, tuple[int, ...]] = {}
         error_location: tuple[int, ...] = (line_index, )
-        if matchObj := self.pSelection.search(selection_text):
+        if matchObj := self.pSelection.search(selection_text.lower()):
             groups: dict[str, Any] = matchObj.groupdict()
             source: str = groups["source"] #选择界面来源（Source of the selection screen）
             rarity: Optional[str] = groups["tier"]
@@ -1008,11 +1049,10 @@ class TimelineParser:
                     status, option_select, error = self.parse_option_tree(option_text, valid_tiers, tier_map, valid_names, elementId_name_map, tier_norm, line_index = line_index, option_index = i)
                     if option_select is None:
                         return (status, None, error)
+                    picked_count += option_select.get("picked", False)
                     option_supply: Option = copy.deepcopy(option_select)
                     if "picked" in option_supply:
                         del option_supply["picked"]
-                    else:
-                        picked_count += option_supply.get("picked", False)
                     if "derivation" in option_supply:
                         del option_supply["derivation"]
                     if "mutation" in option_supply:
@@ -1042,7 +1082,7 @@ class TimelineParser:
                         error_struct["INCORRECT_PICK_COUNT"] = error_location
                         return (5, None, error_struct)
                 else:
-                    error_struct["NOTGIVEN_SELECTION_TIERS"] = error_location
+                    error_struct["NOTGIVEN_SELECTION_TIER"] = error_location
                     return (5, None, error_struct)
             else:
                 if not isValidTier:
@@ -1051,7 +1091,7 @@ class TimelineParser:
                     error_struct["INVALID_SELECTION_SOURCE"] = error_location
                 return (5, None, error_struct)
         else:
-            error_struct["NOT_MATCHED"] = error_location
+            error_struct["SELECTION_NOT_MATCHED"] = error_location
             return (4, None, error_struct)
 
 class LoLRandomElementSequence:
@@ -1823,237 +1863,59 @@ class StatAnvilSequence(LoLRandomElementSequence):
         return self.increment(selection, elementId_map = self.anvilId_map)
     
     def parse(self, timeline_text: str, useInternalName: bool = False, locale: Locale = "zh_CN") -> None:
-        #准备正则表达式（Prepare regular expressions）
-        _sFloat: str = r"-?\d*\.\d+"
-        _sInteger: str = r"-?\d+"
-        _sNumber: str = f"(?:(?:{_sFloat})|(?:{_sInteger}))"
-        NAME_CHAR_MIDDLE_ZH: str = "[^（）]" #既然括号是用于分隔语境的，那么这种情况下括号可被视为一个元字符。这要求名称中不出现元字符。这是十分合理的（Since the Chinese brackets are used to separate context - capture groups, in this case they can be considered as metacharacters. This requires metacharacters not to appear in a name, which is very reasonable）
-        NAME_CHAR_SIDE_ZH: str = "[^（） ]" #因为空格作为分隔符，所以规定名称不能以空格作为首尾字符（Since spaces are used as delimiters, names aren't permitted to begin or end with a space）
-        NAME_CHAR_ZH: str = f"(?:(?:{NAME_CHAR_SIDE_ZH}{NAME_CHAR_MIDDLE_ZH}*{NAME_CHAR_SIDE_ZH})|{NAME_CHAR_SIDE_ZH})"
-        NAME_CHAR_MIDDLE_EN: str = r"[^\(\)]"
-        NAME_CHAR_SIDE_EN: str = r"[^\(\) ]"
-        NAME_CHAR_EN: str = f"(?:(?:{NAME_CHAR_SIDE_EN}{NAME_CHAR_MIDDLE_EN}*{NAME_CHAR_SIDE_EN})|{NAME_CHAR_SIDE_EN})"
-        PICKED_SYMBOL_ZH: str = "（√）"
-        PICKED_SYMBOL_EN: str = r"\(√\)"
-        TRANSFORM_SYMBOL_ZH: str = "→" #仅用于两个随机碎片（Only used in Two Random Shards）
-        TRANSFORM_SYMBOL_EN: str = "->"
-        AND_SYMBOL: str = r"\+"
-        TRANSFORM_RESULT_ZH: str = rf"(?:{NAME_CHAR_ZH}(?:\s*{AND_SYMBOL}\s*{NAME_CHAR_ZH})*)"
-        TRANSFORM_RESULT_EN: str = rf"(?:{NAME_CHAR_EN}(?:\s*{AND_SYMBOL}\s*{NAME_CHAR_EN})*)"
-        ANVIL_ZH: str = rf"(?:(?:{NAME_CHAR_ZH}—)?{NAME_CHAR_ZH}\s*(?:（{_sNumber}）)?\s*(?:{PICKED_SYMBOL_ZH}\s*(?:{TRANSFORM_SYMBOL_ZH}\s*{TRANSFORM_RESULT_ZH})?)?)" #初步识别整个锻造器的部分（First, identify the whole anvil part）
-        ANVIL_EN: str = rf"(?:(?:{NAME_CHAR_EN}-)?{NAME_CHAR_EN}\s*(?:（{_sNumber}）)?\s*(?:{PICKED_SYMBOL_EN}\s*(?:{TRANSFORM_SYMBOL_EN}\s*{TRANSFORM_RESULT_EN})?)?)"
-        ANVIL_LABEL_ZH: str = rf"(?:(?P<tier>{NAME_CHAR_ZH})—)?(?P<name>{NAME_CHAR_ZH})\s*(（(?P<value>{_sNumber})）)?\s*((?P<picked>{PICKED_SYMBOL_ZH})\s*({TRANSFORM_SYMBOL_ZH}\s*(?P<transmute>{TRANSFORM_RESULT_ZH}))?)?" #对每个属性锻造器再去识别其标记（Then, for each stat anvil, identify these labels）
-        ANVIL_LABEL_EN: str = rf"(?:(?P<tier>{NAME_CHAR_EN})-)?(?P<name>{NAME_CHAR_EN})\s*(（(?P<value>{_sNumber})）)?\s*((?P<picked>{PICKED_SYMBOL_EN})\s*({TRANSFORM_SYMBOL_EN}\s*(?P<transmute>{TRANSFORM_RESULT_EN}))?)?"
-        SEPARATOR_ZH: str = "、"
-        SEPARATOR_EN: str = ","
-        ANVILS_ZH: str = f"(?:{ANVIL_ZH}({SEPARATOR_ZH}{ANVIL_ZH})*)"
-        ANVILS_EN: str = f"(?:{ANVIL_EN}({SEPARATOR_EN}{ANVIL_EN})*)"
-        sRecordZH: str = rf"(?:（(?P<index>\d+)）)?\s*（(?P<source>{NAME_CHAR_ZH})）\s*(?:（(?P<tier>{NAME_CHAR_ZH})）)?\s*(?P<anvils>{ANVILS_ZH})" #用户输入时开头可以不必带上序号（The user input doesn't have to start with an index）
-        sRecordEN: str = rf"(?:\((?P<index>\d+)\))?\s*\((?P<source>{NAME_CHAR_EN})\)\s*(?:\((?P<tier>{NAME_CHAR_EN})\))?\s*(?P<anvils>{ANVILS_EN})"
-        pRecordZH: re.Pattern[str] = re.compile(sRecordZH)
-        pRecordEN: re.Pattern[str] = re.compile(sRecordEN)
-        pRecord: re.Pattern[str] = pRecordZH if locale == "zh_CN" else pRecordEN
-        SEPARATOR: str = SEPARATOR_ZH if locale == "zh_CN" else SEPARATOR_EN
-        pAnvilZH: re.Pattern[str] = re.compile(ANVIL_LABEL_ZH)
-        pAnvilEN: re.Pattern[str] = re.compile(ANVIL_LABEL_EN)
-        pAnvil: re.Pattern[str] = pAnvilZH if locale == "zh_CN" else pAnvilEN
         #准备一些对应关系，用于规范用户输入的名称的大小写（Prepare some mappings to normalize the case of names from user input）
         TIER_MATCH_MAP: dict[str, str] = {value[locale].lower(): key for key, value in self.TIER_STRINGTABLE.items()} #从位阶的本地化文本到位阶代码的映射（The reflection from tier localized text to tier code）
         ANVILSOURCE_MATCH_MAP: dict[str, str] = {value[locale].lower(): key for key, value in self.ANVILSOURCE_STRINGTABLE.items()} #从属性锻造器来源本地化文本到来源主键的映射（The reflection from stat anvil source's localized text to source key）
-        ANVILTYPE_MATCH_MAP: dict[str, str] = {value[locale].lower(): key for key, value in self.ANVILTYPE_STRINGTABLE.items()} #从属性锻造器类型本地化文本到类型代码的映射（The reflection from stat anvil type localized text to type code）
-        ##注意到此时`ANVILTYPE_MATCH_MAP`键中含有“固定法术穿透碎片”和“百分比法术穿透碎片”两个键。这样的话，当用户输入这两个字符串作为属性锻造器的名称时，程序可以正确地将其转化为相应的锻造器代码（Note that here "Fixed Magic Penetration Shard" and "Percentage Magic Penetration Shard" exist in `ANVILTYPE_MATCH_MAP`. In that case, when the user inputs these two strings as the stat anvil's name, the program can correctly transform it into the correponding anvilId）
-        #判断属性锻造器标识合法性（Judge the validity of the stat anvil identifier）
-        def isValidAnvilSelectionTiers(anvilSelectionTier: Optional[str], anvil_tiers: list[Optional[str]]) -> bool:
-            '''
-            综合判断一个属性锻造器选择界面的每个选项是否都能获取其具体的位阶。<br>Comprehensively judge whether each option in a stat anvil selection screen can be determined a specific tier.
-            
-            :param anvilSelectionTier: 属性锻造器选择界面的位阶。<br>Tier of the stat anvil selection screen.
-            :type anvilSelectionTier: Optional[str]
-            :param anvil_tiers: 属性锻造器选择界面的所有选项的位阶列表。<br>A list of tiers of all options in a stat anvil selection screen.
-            :type anvil_tiers: list[Optional[str]]
-            :return: 属性锻造器选择界面的每个选项是否都能落实其具体的位阶。<br>Whether each option in a stat anvil selection screen has a specific tier.
-            :rtype: bool
-            '''
-            return anvilSelectionTier is not None or not any(map(lambda x: x is None, anvil_tiers))
-        
-        def isValidAnvilTier(anvil_tier: str) -> bool:
-            '''
-            判断用户输入的属性锻造器位阶是否有效。<br>Judge whether the stat anvil's tier from user input is valid.
-            
-            :param anvil_tier: 属性锻造器的位阶。<br>The tier of a stat anvil.
-            :type anvil_tier: str
-            :return: 属性锻造器的来源的有效性。<br>Validity of the stat anvil's source.
-            :rtype: bool
-            '''
-            return useInternalName and (anvil_tier.isdigit() and int(anvil_tier) in self.VALID_TIERS_INT or anvil_tier.lower() in self.TIER_CASE_MAP) or not useInternalName and anvil_tier.lower() in TIER_MATCH_MAP
-        
-        def isValidAnvilSource(anvil_source: str) -> bool:
-            '''
-            判断用户输入的属性锻造器来源是否有效。<br>Judge whether the stat anvil's source from user input is valid.
-            
-            :param anvil_source: 属性锻造器的来源。<br>The source of a stat anvil.
-            :type anvil_source: str
-            :return: 属性锻造器的来源的有效性。<br>Validity of the stat anvil's source.
-            :rtype: bool
-            '''
-            return useInternalName and anvil_source.lower() in self.ANVILSOURCE_CASE_MAP or not useInternalName and anvil_source.lower() in ANVILSOURCE_MATCH_MAP
-        
-        def isValidAnvilName(anvil_name: str) -> bool:
-            '''
-            判断用户输入的属性锻造器的名称是否有效。<br>Judge whether the stat anvil's name from user input is valid.
-            
-            :param anvil_name: 属性锻造器的名称。<br>The name of a stat anvil.
-            :type anvil_name: str
-            :return: 属性锻造器的名称的有效性。<br>Validity of the stat anvil's name.
-            :rtype: bool
-            '''
-            return useInternalName and (anvil_name == "MRP" or anvil_name.lower() in self.ANVILTYPE_CASE_MAP) or not useInternalName and (anvil_name.lower() in ANVILTYPE_MATCH_MAP or locale == "en_US" and anvil_name == "Magic Penetration Shard" or locale == "zh_CN" and anvil_name == "法术穿透碎片") #固定法术穿透碎片和百分比法术穿透碎片的名字都是“法术穿透碎片”。必须要处理这一个特例（Both Fixed Magic Penetration Shard and Percentage Magic Penetration Shard use the name "Magic Penetration Shard". This special case must be discussed individually）
-        
-        def normalize_tier(rarity: Optional[str]) -> Optional[str]:
-            '''
-            将时间轴文本中的位阶转化为程序内部使用的位阶。<br>Transform a tier in timeline text into the internally used tier.
-            
-            :param rarity: 时间轴文本中的位阶。<br>Tier in timeline text.
-            
-                与基类的`normalize_tier`方法不同的是，这个函数在该参数接收None时会返回None。<br>What's different from `LoLRandomElementSequence.normalize_tier` is, this function returns None when this parameter receives None.
-            :type rarity: Optional[str]
-            '''
-            if rarity is None:
-                tier: Optional[str] = None
-            else:
-                if useInternalName:
-                    if rarity.isdigit():
-                        tier = self.TIER_MAP[int(rarity)]
-                    else:
-                        tier = self.TIER_CASE_MAP[rarity.lower()]
-                else:
-                    tier = TIER_MATCH_MAP[rarity.lower()]
-            return tier
-        
-        def normalize_anvilId(anvil_tier: str, anvil_name: str) -> str:
-            '''
-            将时间轴文本的属性锻造器名称转化为属性锻造器代码。<br>Transform a stat anvil's name in timeline text into a stat anvil id.
-            
-            :param anvil_tier: 属性锻造器位阶。必须是内部代码。<br>A stat anvil's tier. Must be an internal id.
-            :type anvil_tier: str
-            :param anvil_name: 属性锻造器名称。可以是本地化名称或内部代码，不区分大小写。<br>A stat anvil's name. It can be either a localized name or an internal id and is case-insensitive.
-            :type anvil_name: str
-            :return: 属性锻造器代码。<br>The stat anvil's id.
-            :rtype: str
-            '''
-            if useInternalName:
-                if anvil_name == "MRP":
-                    anvil_id: str = "MRPP" if anvil_tier == "Prismatic" else "MRPF"
-                else:
-                    anvil_id = self.ANVILTYPE_CASE_MAP[anvil_name.lower()]
-            else:
-                if anvil_name in {"法术穿透碎片", "Magic Penetration Shard"}:
-                    anvil_id = "MRPP" if anvil_tier == "Prismatic" else "MRPF"
-                else:
-                    anvil_id = ANVILTYPE_MATCH_MAP[anvil_name.lower()]
-            return anvil_id
+        VALID_SOURCES: set[str] = set(self.ANVILSOURCE_CASE_MAP.keys()) if useInternalName else set(ANVILSOURCE_MATCH_MAP.keys())
+        ANVILTYPE_MATCH_MAP: dict[str, str] = {value[locale].lower(): key for key, value in self.ANVILTYPE_STRINGTABLE.items()} #从属性锻造器类型本地化文本到类型代码的映射。注意到此时`ANVILTYPE_MATCH_MAP`键中含有“固定法术穿透碎片”和“百分比法术穿透碎片”两个键。这样的话，当用户输入这两个字符串作为属性锻造器的名称时，程序可以正确地将其转化为相应的锻造器代码（The reflection from stat anvil type localized text to type code. Note that here "Fixed Magic Penetration Shard" and "Percentage Magic Penetration Shard" exist in `ANVILTYPE_MATCH_MAP`. In that case, when the user inputs these two strings as the stat anvil's name, the program can correctly transform it into the correponding anvilId）
         #词法分析（Parse）
+        parser: TimelineParser = TimelineParser("statanvil", locale = locale, useInternalName = useInternalName)
         selections: list[Selection] = []
-        recordLines: list[str] = timeline_text.splitlines()
-        for i, recordLine in enumerate(recordLines):
-            if matchObj1 := pRecord.search(recordLine):
-                groups_selection: dict[str, Any] = matchObj1.groupdict() #注意，如果一个可选捕获组未出现在字符串中，`groupdict`方法返回的字典的键中仍然存在该捕获组的标签，只不过其值是`None`（Note that if an optional capture group doesn't appear in a string, then this group's label still exists in the keys of the dictionary returned by `groupdict` method, except its value is `None`）
-                source: str = groups_selection["source"] #属性锻造器选择界面来源（Source of the stat anvil selection screen）
-                rarity: Optional[str] = groups_selection["tier"] #位阶（Tier）
-                #构造属性锻造器结构体（Construct a stat anvil structure）
-                anvils_struct: list[dict[str, Any]] = []
-                for anvil_text in groups_selection["anvils"].split(SEPARATOR):
-                    if matchObj2 := pAnvil.search(anvil_text): #`pRecord`实际上是包含`pAnvil`的。如果这里出问题，则说明开发者写的代码有问题（`pRecord` actually contains `pAnvil`. If it's not matched here, then something ain't right with the code）
-                        groups_option: dict[str, Any] = matchObj2.groupdict()
-                        anvils_struct.append(groups_option)
+        for i, selection_text in enumerate(timeline_text.splitlines()):
+            status, selections_tmp, error = parser.parse_selection(
+                selection_text.lower(),
+                VALID_SOURCES,
+                self.ANVILSOURCE_CASE_MAP if useInternalName else ANVILSOURCE_MATCH_MAP,
+                self.VALID_TIERS_STR | self.VALID_TIERS_INT if useInternalName else set(TIER_MATCH_MAP.keys()),
+                self.TIER_MAP | self.TIER_CASE_MAP if useInternalName else TIER_MATCH_MAP,
+                set(self.ANVILTYPE_CASE_MAP.keys()) if useInternalName else set(ANVILTYPE_MATCH_MAP.keys()),
+                self.ANVILTYPE_CASE_MAP if useInternalName else ANVILTYPE_MATCH_MAP,
+                line_index = i
+            )
+            if selections_tmp is None:
+                for (errorCode, location) in error.items():
+                    #来自加载选项方法（From `parse_option` method）
+                    if errorCode == "NOTGIVEN_OPTION_TIER":
+                        print("选项位阶和变体位阶同时为空。\nBoth option tier and variant tier are None.")
+                    elif errorCode == "INVALID_TIER":
+                        print("选项位阶不正确。\nIncorrect option tier.")
+                    elif errorCode == "INVALID_NAME":
+                        print("选项名称不存在。\nOption name not found.")
+                    elif errorCode == "OPTION_NOT_MATCHED":
+                        print("未识别到选项。请检查语法。\nOption not identified. Please check the syntax.")
+                    #来自加载选项树方法（From `parse_option_tree` method）
+                    elif errorCode == "INVALID_TIER_TREE":
+                        print("选项位阶和变体位阶同时为空。\nBoth option tier and variant tier are None.")
+                    elif errorCode == "PROGRAM_DESIGN_FLAW":
+                        print("程序设计有误。请联系开发人员修复程序。\nProgram design has a mistake. Please contact the developer to fix the program.")
+                    #来自加载选择行为方法（From `parse_selection` method）
+                    elif errorCode == "INCORRECT_PICK_COUNT":
+                        print("选项选择数量错误。应选择1个选项。\nIncorrect number of selected options. Expected 1 option selected.")
+                    elif errorCode == "NOTGIVEN_SELECTION_TIER":
+                        print("选择界面位阶和选项位阶同时为空。\nBoth selection screen tier and option tier are None.")
+                    elif errorCode == "INVALID_SELECTION_TIER":
+                        print("选择界面位阶不正确。\nIncorrect selection screen tier.")
+                    elif errorCode == "INVALID_SELECTION_SOURCE":
+                        print("选择界面来源不正确。\nIncorrect selection screen source.")
+                    elif errorCode == "SELECTION_NOT_MATCHED":
+                        print("未识别到选择界面。请检查语法。\nSelection screen not identified. Please check the syntax.")
+                    #残差（Residual）
                     else:
-                        print("正则表达式异常。请联系开发人员修复程序。\nAn unexpected situation occurred to the regular expression. Please contact the developer to fix the program.")
-                        return
-                #构造检验所需的数据结构（Construct data structures used for verification）
-                anvil_tiers: list[Optional[str]] = list(map(lambda x: x["tier"], anvils_struct)) #各属性锻造器的独特位阶。如果是None，则沿用选择界面的位阶（The unique tier of each stat anvil. If it's None, then the tier of the selection screen will be used）
-                anvil_names: list[str] = list(map(lambda x: x["name"], anvils_struct)) #各属性锻造器的本地化名称（Each stat anvil's localized name）
-                anvil_values: list[float] = list(map(lambda x: float(x.get("value") or 0), anvils_struct)) #未识别到属性锻造器的取值时，则使用or右边的值（When the value of a stat anvil isn't identified, the value to the right of "or" is used）
-                anvils_picked: list[bool] = list(map(lambda x: x.get("picked") is not None, anvils_struct)) #各属性锻造器是否被选择（Whether each stat anvil is picked）
-                anvil_transmute_matrix: list[Optional[list[str]]] = list(map(lambda x: None if x.get("transmute", None) is None else list(map(lambda y: y.strip(), x["transmute"].split("+"))), anvils_struct)) #各属性锻造器转变成的属性锻造器。如果是None，则表明没有发生转换（Stat anvils transmuted from each stat anvil. If it's None, then this option doesn't transmute into other things）
-                transmute_anvil_names: list[str] = [sub_anvil_name for option in anvil_transmute_matrix if option is not None for sub_anvil_name in option]
-                if isValidAnvilSelectionTiers(rarity, anvil_tiers) and all(map(lambda x: x is None or isValidAnvilTier(x), [rarity] + anvil_tiers)) and \
-                    isValidAnvilSource(source) and \
-                    sum(anvils_picked) <= 1 and all(map(isValidAnvilName, anvil_names + transmute_anvil_names)):
-                    #动作（Action）
-                    action: str = "select" if sum(anvils_picked) == 1 else "supply"
-                    #位阶（Tier）
-                    tier: Optional[str] = normalize_tier(rarity)
-                    #选项（Options）
-                    options_supply: list[Option] = []
-                    options_select: list[Option] = []
-                    for j, anvil_name in enumerate(anvil_names):
-                        anvil_tier: Optional[str] = normalize_tier(anvil_tiers[j])
-                        if anvil_tier is None:
-                            if tier is None:
-                                print("选择界面位阶和选项位阶都为空。请联系开发人员修复程序。\nBoth the selection tier and the option tier are None. Please contact the developer to fix the program.")
-                                return
-                            else:
-                                option_tier: str = tier
-                        else:
-                            option_tier = anvil_tier
-                        #选项识别码（Option id）
-                        anvil_id: str = normalize_anvilId(option_tier, anvil_name)
-                        option_supply: Option = {"id": anvil_id}
-                        option_select: Option = {"id": anvil_id}
-                        #选项位阶（Option tier）
-                        if option_tier != tier:
-                            option_supply["tier"] = option_tier
-                            option_select["tier"] = option_tier
-                        #已选择状态（Picked status）
-                        if anvils_picked[j]:
-                            option_select["picked"] = True
-                        #取值（Value）
-                        if anvil_values[j] != 0: #只在属性锻造器的数值不是0时添加值字段（Add "value" field only when the value of the stat anvil isn't 0）
-                            option_supply["value"] = anvil_values[j]
-                            option_select["value"] = anvil_values[j]
-                        #质变结果（Transmute result）
-                        transmute_anvilIds: Optional[list[str]] = anvil_transmute_matrix[j]
-                        if transmute_anvilIds is not None:
-                            option_select["derivation"] = list(map(lambda x: {"tier": option_tier, "id": normalize_anvilId(option_tier, x)}, transmute_anvilIds)) #在属性锻造器中，“两个随机碎片”总是转变为和当前选择界面相同的两个属性碎片（As a stat anvil, "Two Random Shards" always transform into two stat shards of the same tier as the current selection screen）
-                        #追加（Append）
-                        options_supply.append(option_supply)
-                        options_select.append(option_select)
-                    #来源（Source）
-                    if useInternalName:
-                        sourceKey: str = self.ANVILSOURCE_CASE_MAP[source.lower()]
-                    else:
-                        sourceKey = ANVILSOURCE_MATCH_MAP[source.lower()]
-                    #赋值（Assignment）
-                    selection_supply: Selection = {
-                        "action": "supply",
-                        "selections": options_supply,
-                        "source": sourceKey
-                    }
-                    selection_select: Selection = {
-                        "action": "select",
-                        "selections": options_select,
-                        "source": sourceKey
-                    }
-                    if tier is not None:
-                        selection_supply["tier"] = tier
-                        selection_select["tier"] = tier
-                    selections.append(selection_supply)
-                    if action == "select":
-                        selections.append(selection_select)
-                else:
-                    if not isValidAnvilSelectionTiers(rarity, anvil_tiers):
-                        print("第%d行选择界面位阶和选项位阶同时为空。\nBoth selection screen tier and option tier are None in Line %d." %(i + 1, i + 1))
-                    if rarity is not None and not isValidAnvilTier(rarity):
-                        print("第%d行选择界面位阶不正确。\nIncorrect selection screen tier in Line %d." %(i + 1, i + 1))
-                    if any(map(lambda x: x is not None and not isValidAnvilTier(x), anvil_tiers)):
-                        print("第%d行选项位阶不正确。\nIncorrect option tier in Line %d." %(i + 1, i + 1))
-                    if sum(anvils_picked) > 1:
-                        print("第%d行选择行为错误。应选择1个选项，实际选择%d个选项。\nWrong selection behavior of Line %d. Expected 1 option selected but received %d options selected." %(i + 1, sum(anvils_picked), i + 1, sum(anvils_picked)))
-                    unidentified_anvil_names: list[str] = sorted(set(_ for _ in anvil_names + transmute_anvil_names if not isValidAnvilName(_)))
-                    if len(unidentified_anvil_names) > 0:
-                        print("第%d行中以下属性锻造器不存在：\nStat anvils not found in Line %d:\n%s" %(i + 1, i + 1, str(unidentified_anvil_names).replace("'", '"')))
-                    if not isValidAnvilSource(source):
-                        print("第%d行来源不正确。\nIncorrect source in Line %d." %(i + 1, i + 1))
+                        print("未知错误。\nUnknown error.")
+                    print("位置（Location）：" + "/".join(list(map(str, location))))
+            else:
+                selections.extend(selections_tmp)
+        #导入数据（Save data）
         self.extend(selections, elementId_map = None)
     
     def export_timeline(self, useInternalName: bool = False, useIntegerTier: bool = False, locale: Locale = "zh_CN") -> str:
