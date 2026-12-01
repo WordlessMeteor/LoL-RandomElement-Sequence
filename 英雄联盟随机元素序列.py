@@ -481,7 +481,7 @@ class TimelineParser:
     _sFloat: str = r"-?\d*\.\d+"
     _sInteger: str = r"-?\d+"
     _sNumber: str = f"(?:(?:{_sFloat})|(?:{_sInteger}))"
-    NAME_CHAR_MIDDLE_ZH: str = r"[^（）]" #既然括号是用于分隔语境的，那么这种情况下括号可被视为一个元字符。这要求名称中不出现元字符。这是十分合理的（Since the Chinese brackets are used to separate context - capture groups, in this case they can be considered as metacharacters. This requires metacharacters not to appear in a name, which is very reasonable）
+    NAME_CHAR_MIDDLE_ZH: str = r"[^（）]" #既然括号是用于分隔语境的，那么这种情况下括号可被视为一个元字符。这要求名称中不出现元字符。这是十分合理的（Since the Chinese parentheses are used to separate context - capture groups, in this case they can be considered as metacharacters. This requires metacharacters not to appear in a name, which is very reasonable）
     NAME_CHAR_SIDE_ZH: str = r"[^（） ]" #因为空格作为分隔符，所以规定名称不能以空格作为首尾字符（Since spaces are used as delimiters, names aren't permitted to begin or end with a space）
     NAME_CHAR_ZH: str = f"(?:(?:{NAME_CHAR_SIDE_ZH}{NAME_CHAR_MIDDLE_ZH}*{NAME_CHAR_SIDE_ZH})|{NAME_CHAR_SIDE_ZH})" #在识别单个字符时，该字符不能是空格；在识别多个字符时，两边的字符不能是空格；将识别多个字符的正则表达式写在前面（When a single character is identified, it can't be a space; when multiple characters are identified, neither of side characters can be spaces; put the regular expression that identifies multiple characters in the front）
     NAME_CHAR_MIDDLE_EN: str = r"[^\(\)]"
@@ -511,6 +511,7 @@ class TimelineParser:
     TRANSFORM_SYMBOL_ZH: str = "→" #在属性锻造器中仅用于两个随机碎片（In stat anvils, it's only used for Two Random Shards）
     TRANSFORM_SYMBOL_EN: str = "->"
     AND_SYMBOL: str = r"\+"
+    MUTATE_SYMBOL: str = "⇒"
     
     def __init__(self, dType: str, locale: Locale = "zh_CN", useInternalName: bool = False, anvil_version: int = 2) -> None:
         '''
@@ -570,9 +571,11 @@ class TimelineParser:
         if self.locale == "zh_CN":
             self.pSelection: re.Pattern[str] = self.pSelectionZH
             self.pOption: re.Pattern[str] = self.pOptionZH
+            self.separator: str = self.SEPARATOR_ZH
         else:
             self.pSelection = self.pSelectionEN
             self.pOption = self.pOptionEN
+            self.separator = self.SEPARATOR_EN
     
     def set_locale(self, locale: Locale) -> None:
         '''
@@ -644,21 +647,39 @@ class TimelineParser:
         :rtype: bool
         '''
         return source.lower() in valid_sources
-
+    
+    def isValidOptionTiers(self, option: Option) -> bool:
+        '''
+        综合判断一个选项的变体是否都能获取其具体的位阶。<br>Comprehensively judge whether an option's variants can be determined specific tiers.
+        
+        一个选项的变体指的是其质变或突变后的选项。<br>The variant of an option refers to the option after transmutation or mutation.
+        
+        当且仅当一个选项满足以下条件时，该方法返回真：对于每个非叶结点，它的位阶不和它的任意一个子结点的位阶同时为空。（当然这里先假设选项有独特位阶。）<br>This method returns True when and only when an option satisfies the following condition: For every non-leaf node, its tier isn't simultaneously None with the tier of any of its child nodes. (Of course, here we assume that option has a unique tier.)
+        
+        :param option: 选项。<br>An option.
+        :type option: Option
+        :return: 选项的每个变体是否都能落实其具体的位阶。<br>Whether each variant of an option has a specific tier.
+        :rtype: bool
+        '''
+        if "derivation" in option:
+            return option.get("tier") is not None or all(map(lambda x: x.get("tier") is not None and self.isValidOptionTiers(x), option["derivation"]))
+        else:
+            return True
+    
     def isValidSelectionTiers(self, selection: Selection) -> bool:
         '''
         综合判断一个选择界面的每个选项是否都能获取其具体的位阶。<br>Comprehensively judge whether each option in a selection screen can be determined a specific tier.
         
         当且仅当一个选择界面同时满足以下条件时，该方法返回真。<br>This method returns True when and only when a selection screen satisfies the following conditions.
         1. 选择界面位阶不和任意一个根选项的位阶同时为空。<br>The tier of the selection screen isn't simultaneously None with the tier of any root option.
-        2. 对于每个选项树的每个非叶结点，它的位阶不和它的任意一个子结点的位阶同时为空。<br>For every non-leaf node of each option tree, its tier isn't simultaneously None with the tier of any of its child nodes.
+        2. （已弃用）对于每个选项树的每个非叶结点，它的位阶不和它的任意一个子结点的位阶同时为空。<br>(Deprecated) For every non-leaf node of each option tree, its tier isn't simultaneously None with the tier of any of its child nodes.
         
         :param selection: 选择界面。<br>A selection screen.
         :type selection: Optional[str]
-        :return: 选择界面的每个选项是否都能落实其具体的位阶。<br>Whether each option in a selection screen has a specific tier.
+        :return: 选择界面的每个根选项是否都能落实其具体的位阶。<br>Whether each root option in a selection screen has a specific tier.
         :rtype: bool
         '''
-        pass
+        return selection.get("tier") is not None or any(map(lambda x: x.get("tier") is None, selection["selections"]))
     
     #定义随机元素属性标准化方法（Define random element attribute normalization methods）
     def normalize_tier(self, rarity: str, tier_map: dict[str, str]) -> str:
@@ -694,9 +715,9 @@ class TimelineParser:
         :rtype: str
         '''
         if self.dType == "statanvil":
-            if tier == "": #这里为了避免过多依赖其它类，所以没有声明非常严格的异常判断条件。但实际上它必须取`LoLRandomElementSequence.VALID_TIERS_STR`中的一个值，且大小写相匹配（To avoid depending on other classes too much, here I don't use a very strict condition. But actually, it must be a value of `LoLRandomElementSequence.VALID_TIERS_STR` with correct casing）
-                raise ValueError('Invalid element tier. Expected one of "Silver", "Gold", "Prismatic" and "Sheenglow".')
             if self.useInternalName and name.lower() == "mrp" or not self.useInternalName and name.lower() in {"法术穿透碎片", "magic penetration shard"}:
+                if tier == "": #这里为了避免过多依赖其它类，所以没有声明非常严格的异常判断条件。但实际上它必须取`LoLRandomElementSequence.VALID_TIERS_STR`中的一个值，且大小写相匹配（To avoid depending on other classes too much, here I don't use a very strict condition. But actually, it must be a value of `LoLRandomElementSequence.VALID_TIERS_STR` with correct casing）
+                    raise ValueError('Invalid element tier. Expected one of "Silver", "Gold", "Prismatic" and "Sheenglow".')
                 return "MRPP" if tier == "Prismatic" else "MRPF"
             else:
                 return elementId_name_map[name.lower()]
@@ -704,7 +725,7 @@ class TimelineParser:
             return elementId_name_map[name.lower()]
     
     #定义词法分析方法族（Define parsing method family）
-    def parse_option(self, option_text: str, valid_tiers: set[str], tier_map: dict[str, str], valid_names: set[str], elementId_name_map: dict[str, str], tier: str, line_index: int = 0, option_index_path: tuple[int, ...] = (0, )) -> tuple[int, Optional[Option], dict[str, tuple[int, ...]]]:
+    def parse_option(self, option_text: str, valid_tiers: set[str], tier_map: dict[str, str], valid_names: set[str], elementId_name_map: dict[str, str], parent_tier: Optional[str], line_index: int = 0, option_index_path: tuple[int, ...] = (0, )) -> tuple[int, Optional[Option], dict[str, tuple[int, ...]]]:
         '''
         将一个选项的时间轴文本加载成选项对象。<br>Load the timeline text of an option into an `Option` object.
         
@@ -737,10 +758,12 @@ class TimelineParser:
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
         :type elementId_name_map: dict[str, str]
-        :param tier: 随机元素的位阶。必须是内部代码。<br>A random element's tier. Must be an internal id.
-
-            该参数仅在数据类型为属性锻造器时生效。<br>This parameter takes effect only when the data type is stat anvil.
-        :type tier: str
+        :param parent_tier: 父选项的位阶。必须是内部代码。用于继承位阶，以及区分名称相同的随机元素。<br>The parent option's tier. Must be an internal id. Used to inherit tier and distinguish random elements with the same name.
+        
+            对于根选项，父选项的位阶指的是选择界面位阶。<br>For a root option, this parameter refers to the selection screen's tier.
+            
+            该参数的签名表明它可以是None，但实际上，只有选择界面位阶可以是None，因为荣誉嘉宾萨科允许选择界面可以没有固定的位阶。这也就意味着，只有在尝试加载一个独立根选项时，这个参数才可以指定为None。在加载根选项的任意层级的子选项时，都不应该也不可能（由于加载选项树方法中位阶栈的设计）将此参数设置为None。换句话说，签名的可选标志很大程度上是起到应对严格的类型检查模式的作用。<br>The signature of this parameter shows it can be None, but actually only the selection screen tier can be None, because GoH Shaco allows it. This means only when the program is parsing an individual root option can this parameter be specified as None. When the program is parsing a child option at any level under the root option, this parameter shouldn't and can't (thanks to the design of `tier_stack` in `parse_option_tree` method) be specified as None. In other words, the `Optional` label of the signature deals with the strict type checking mode to a large degree.
+        :type parent_tier: Optional[str]
         :param line_index: 行索引。主要用于定位异常。默认为0，表示第一行。<br>Line index. Mainly used to locate the exception. The default value is 0, which means the first line.
         :type line_index: int
         :param option_index_path: 选项索引路径。主要用于定位异常。默认为`(0, )`，表示第一个根选项。<br>Option index. Mainly used to locate the exception. The default value is `(0, )`, which means the first root option.
@@ -770,13 +793,20 @@ class TimelineParser:
             isValidTier: bool = rarity is None or self.isValidElementTier(rarity, valid_tiers)
             isValidName: bool = self.isValidElementName(name, valid_names)
             if isValidTier and isValidName:
-                #选项识别码（Option id）
-                elementId: str = self.normalize_elementId(name, elementId_name_map, tier)
-                option: Option = {"id": elementId}
+                option: Option = {"id": ""}
                 #选项位阶（Option tier）
-                if rarity is not None:
+                if rarity is None:
+                    if parent_tier is None: #只有根选项才可能执行此分支（This branch may be executed only when `option_text` represents a root option）
+                        error_struct["NOTGIVEN_OPTION_TIER"] = error_location
+                        return (2, None, error_struct)
+                    else:
+                        tier_norm = parent_tier
+                else:
                     tier_norm: str = self.normalize_tier(rarity, tier_map)
                     option["tier"] = tier_norm
+                #选项识别码（Option id）
+                elementId: str = self.normalize_elementId(name, elementId_name_map, tier_norm)
+                option["id"] = elementId
                 #已选择状态（Picked status）
                 if picked:
                     option["picked"] = picked
@@ -795,15 +825,22 @@ class TimelineParser:
             error_struct["NOT_MATCHED"] = error_location
             return (1, None, error_struct)
     
-    def parse_option_tree(self, option_text: str, valid_tiers: set[str], tier_map: dict[str, str], valid_names: set[str], elementId_name_map: dict[str, str], tier: str, line_index: int = 0, option_index: int = 0) -> tuple[int, Optional[Option], dict[str, tuple[int, ...]]]:
+    def parse_option_tree(self, option_text: str, valid_tiers: set[str], tier_map: dict[str, str], valid_names: set[str], elementId_name_map: dict[str, str], tier: Optional[str], line_index: int = 0, option_index: int = 0) -> tuple[int, Optional[Option], dict[str, tuple[int, ...]]]:
         '''
         将一个涉及重随或质变的选项文本加载成选项对象。<br>Load the timeline text of an option that may involve reroll or transmutation into an `Option` object.
         
-        该方法通过栈来构建选项树，对选项文本依次遍历每一个字符，在遍历到重随符号、转变符号和左右圆括号时，执行特定操作。<br>This method uses a stack to build the tree. It traverses each character in the option text. Once it traverses a reroll symbol, a transmute symbol or a left or right circle bracket, it'll perform specific operations.
+        该方法通过栈来构建选项树，对选项文本依次遍历每一个字符，在遍历到重随符号、转变符号和左右圆括号时，执行特定操作。<br>This method uses a stack to build the tree. It traverses each character in the option text. Once it traverses a reroll symbol, a transmute symbol or a left or right parenthesis, it'll perform specific operations.
         
         :param option_text: 可能涉及重随或质变的选项文本。<br>Option text that may involve reroll or transmutation or not.
         
-            重随用“↻”符号表示。质变和突变用“→”表示。<br>Reroll is represented by "↻" sign. Transmutation and mutation are represented by "->" sign.
+            下面列举选项文本中可能涉及的符号及其含义。<br>Symbols that may be involved in the option text are listed below, together with their meanings.
+            - "↻": 重随（Reroll）
+            - "→" | "->": 质变（Transmutation）
+            - "⇒": 突变（Mutation）
+            - "（" | "(": 下一层的开始（Beginning of the next level）
+            - "）" | ")": 当前层的结束（End of the current level）
+            
+            这里要求选项文本的每一级必须正好被一对圆括号包围。未来也许可以在本类中添加一个方法，专门对时间轴文本进行处理，从而在没有二义性的情况下将一些被省略的圆括号补充回来，以便本方法进行分析。<br>Here each level in the timeline text must be enclosed by a pair of parentheses. A class may be added to this class in the future, which specifically handles the timeline text to restore any omitted parentheses (where this can be done unambiguously) so that this method can parse it.
         :type option_text: str
         :param valid_tiers: 预定义的有效位阶集合。用于检验选项文本中的位阶的合法性。<br>A pre-defined set of random elements' tiers. Used to verify the validity of the tier of the random element in the option text.
         
@@ -821,20 +858,20 @@ class TimelineParser:
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
         :type elementId_name_map: dict[str, str]
-        :param tier: 随机元素的位阶。必须是内部代码。<br>A random element's tier. Must be an internal id.
-
-            该参数仅在数据类型为属性锻造器时生效。<br>This parameter takes effect only when the data type is stat anvil.
-        :type tier: str
+        :param tier: 随机元素选择界面的位阶。必须是内部代码。用于继承位阶，区分名称相同的随机元素。<br>A random element's selection screen's tier. Must be an internal id. Used to inherit tier and distinguish random elements with the same name.
+        :type tier: Optional[str]
         :param line_index: 行索引。主要用于定位异常。默认为0，表示第一行。<br>Line index. Mainly used to locate the exception. The default value is 0, which means the first line.
         :type line_index: int
         :param option_index: 选项树索引。主要用于定位异常。默认为0，表示第一个选项树。<br>Option index. Mainly used to locate the exception. The default value is `(0, )`, which means the first option tree.
         :type option_index: int
         :return: 一个三元组。<br>A three-tuple.
         
-            第一个元素是状态码。状态码的个位见选项词法分析方法。状态码的十位含义如下：<br>The first element is the status code. Refer to `parse_option` method for the meaning of the ones place of the status code. The meanings of the tens place of the status code are as follows:
+            第一个元素是状态码。<br>The first element is the status code.
+            - -1: 预期之外的异常。<br>Unexpected exception.
             - 0: 成功加载得到选项树。<br>Option tree is successfully loaded.
             - 1: 正则表达式未识别到某个特定的选项。<br>The regular expression fails to match some option.
-            - 2: 选项树存在逻辑错误。<br>A logical mistake exists in the option tree.
+            - 2: 选项数据存在逻辑错误。<br>A logical mistake exists in the option data.
+            - 3: 选项树存在逻辑错误。<br>A logical mistake exists in the option tree.
             
             第二个元素是一个可能含有派生字段的选项对象。如果选项识别和建树的过程出现任何异常，则返回空对象。<br>The second element is an `Option` object that may or may not contain "derivation" field. If any exception occurs to option identification and tree building, then None is returned.
             
@@ -843,9 +880,58 @@ class TimelineParser:
             状态码只对单次调用生效。如果需要汇总异常，请使用异常结构体。<br>Status code only applies to single call. To summarize the errors, please use the error structure.
         :rtype: tuple[int, Optional[Option], dict[str, tuple[int, ...]]]
         '''
-        pass
+        option_text = option_text.strip().replace("->", "→") #将占用两个字符的英文质变符号替换为一个字符，以简化后续讨论（Replace the transmutation symbol that takes up two characters with one character to simplify subsequent discussion）
+        index_stack: list[int] = [0] #存储当前正在处理的选项的各级索引。初始状态为第一个根选项。用于定位异常（Store each level's index of the currently handled option. The initial status is the first root option. Used to locate the exception）
+        option_stack: list[Option] = [] #临时存储遍历到的选项。最后两个元素作为父结点和子结点的指针（Temporarily store traversed options. The final two elements are pointers to the parent node and the child node）
+        tier_stack: list[Optional[str]] = [tier] #临时存储遍历到的位阶。用于确定子结点的位阶（Temporarily stores traversed tiers. Used to determine the child node's tier）
+        option_text_tmp: str = "" #临时存储独立选项文本（Temporarily stores the individual option text）
+        error_struct: dict[str, tuple[int, ...]] = {}
+        for char in option_text: #例如：“质变：混沌（√）→（终极刷新+回归基本功）”【For example: "Transmute: Chaos (√) -> (Ultimate Revolution + Back to Basics)"】
+            if char in {"→", "+", "）", ")"}: #标志一个独立选项的结束（Marks the end of an individual option）
+                #设置索引（Set the index）
+                if char in {"+", "）", ")"}: #兄弟结点（Sibling）
+                    index_stack[-1] += 1 #递增当前索引（Increment the current index）
+                #构建选项和设置父子关系（Construct the option and set the parent-child relationship）
+                if not ((char == "）" or char != ")") and option_text_tmp.strip() == ""): #在遇到两个连续的右括号时，独立选项文本会变成空字符串或一堆空格。此时不应对现存选项执行任何操作（When the program encounters two consecutive right parentheses, the individual option text will become an empty string or spaces. In that case, no operation should be performed to any present option）
+                    #根据独立选项文本构建选项（Construct the option based on the individual option text）
+                    status, option, error = self.parse_option(option_text_tmp.strip(), valid_tiers, tier_map, valid_names, elementId_name_map, tier_stack[-1], line_index = line_index, option_index_path = (option_index, *index_stack))
+                    if option is None:
+                        return (status, None, error)
+                    if char == "→":
+                        option["derivation"] = [] #遇到箭头意味着出现子选项，则需要引入派生字段（When the program encounters an arrow, it means there will be child options. It's time to introduce "derivation" field）
+                    #追加选项（Append option）
+                    option_stack.append(option)
+                    tier_stack.append(option.get("tier") or tier_stack[-1]) #这表明，只要在某个时刻，位阶栈的最后一个元素不是None，那么从今往后位阶栈的最后一个元素都不可能是None（This indicates that as soon as the last element of the tier stack isn't None at some point, then from that point forward, the last element of the tier stack can never be None）
+                    #设置指针和父子关系（Set the pointer and the parent-child relationship）
+                    if char in {"+", "）", ")"}:
+                        parent_option: Option = option_stack[-2] #不需要担心下标越界问题，因为在遇到这些字符的时候，选项栈中一定存在至少两个元素。这一行代码解释了选项栈的存在的必要性（No worries about IndexError. When the program encounters any of these characters, there must be at least two elements in the option stack. This line of code explains the necessity of existence of the option stack）
+                        if not "derivation" in parent_option: #异常处理，同时适配严格的类型检查模式。如果前面程序书写正确的话，程序不会执行此分支（Exception handling, meanwhile adapt to the strict type checking mode. If the program was written correctly previously, this branch shouldn't be executed）
+                            parent_option["derivation"] = []
+                        parent_option["derivation"].append(option)
+                #回退指针（Roll back the pointer）
+                if char == "）" or char == ")": #遇到右括号则返回父结点（When the program encounters a right parenthesis, return to the parent node）
+                    index_stack.pop(-1)
+                if char in {"+", "）", ")"}:
+                    option_stack.pop(-1) #即将处理同一层级的后一个结点或父节点。先将当前层级的最后一个结点清除（The next node of the same level or the parent node will be handled. Remove the last node of the current level）
+                    tier_stack.pop(-1)
+                #重置选项文本（Reset option text）
+                option_text_tmp = ""
+            elif char == "（" or char == "(": #新一层的开始（Start of a new layer）
+                index_stack.append(0) #接下来加载的是新一层的第一个选项（Next, parse the first option of a new level）
+                # option_text_tmp = "" #因为左括号是紧跟在质变或突变符号后的，所以没有必要执行这一步（Because the left parenthesis is next to the transmutation or mutation symbol, there's no need to perform this step）
+            else:
+                option_text_tmp += char
+        if len(option_stack) == 1: #在选项文本合法的情况下，最后选项栈中一定有且仅有一个选项结点。它就是根结点（If the option text is legal, the option stack will contain exactly one option node - the root node）
+            if self.isValidOptionTiers(option_stack[0]):
+                return (0, option_stack[0], error_struct)
+            else:
+                error_struct["INVALID_TIER_TREE"] = (line_index, option_index)
+                return (3, None, error_struct)
+        else:
+            error_struct["PROGRAM_DESIGN_FLAW"] = (line_index, option_index)
+            return (-1, None, error_struct)
     
-    def parse_selection(self, selection_text: str, valid_sources: set[str], source_map: dict[str, str], valid_tiers: set[str], tier_map: dict[str, str], valid_names: set[str], elementId_name_map: dict[str, str], tier: str, line_index: int = 0) -> Optional[list[Selection]]:
+    def parse_selection(self, selection_text: str, valid_sources: set[str], source_map: dict[str, str], valid_tiers: set[str], tier_map: dict[str, str], valid_names: set[str], elementId_name_map: dict[str, str], line_index: int = 0) -> tuple[int, Optional[list[Selection]], dict[str, tuple[int, ...]]]:
         '''
         将一个选择行为的时间轴文本加载成选择对象。<br>Load the timeline text of a selection behavior into `Selection` objects.
         
@@ -880,18 +966,18 @@ class TimelineParser:
         
             注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
         :type elementId_name_map: dict[str, str]
-        :param tier: 随机元素的位阶。必须是内部代码。<br>A random element's tier. Must be an internal id.
-
-            该参数仅在数据类型为属性锻造器时生效。<br>This parameter takes effect only when the data type is stat anvil.
-        :type tier: str
         :param line_index: 行索引。主要用于定位异常。默认为0，表示第一行。<br>Line index. Mainly used to locate the exception. The default value is 0, which means the first line.
         :type line_index: int
         :return: 一个三元组。<br>A three-tuple.
         
             第一个元素是状态码。状态码的个位见选项词法分析方法。状态码的十位含义如下：<br>The first element is the status code. Refer to `parse_option` method for the meaning of the ones place of the status code. The meanings of the tens place of the status code are as follows:
+            - -1: 预期之外的异常。<br>Unexpected exception.
             - 0: 成功加载得到选择行为。<br>Selection behavior is successfully loaded.
-            - 1: 正则表达式未识别到模式。<br>The regular expression fails to match any pattern.
-            - 2: 选择行为存在逻辑错误。<br>A logical mistake exists in the selection behavior.
+            - 1: 正则表达式未识别到某个特定的选项。<br>The regular expression fails to match some option.
+            - 2: 选项数据存在逻辑错误。<br>A logical mistake exists in the option data.
+            - 3: 选项树存在逻辑错误。<br>A logical mistake exists in the option tree.
+            - 4: 正则表达式未识别到选择界面。<br>The regular expression fails to match any selection screen.
+            - 5: 选择行为存在逻辑错误。<br>A logical mistake exists in the selection behavior.
             
             第二个元素是一个选择行为列表。如果未识别到选择界面或者选项识别和建树的过程中出现任何异常，则返回空对象。<br>The second element is a seletion behavior list. If no selection behavior is matched, or any exception occurs to option identification and tree building, then None is returned.
             
@@ -900,7 +986,73 @@ class TimelineParser:
             状态码只对单次调用生效。如果需要汇总异常，请使用异常结构体。<br>Status code only applies to single call. To summarize the errors, please use the error structure.
         :rtype: tuple[int, Optional[list[Selection]], dict[str, int | tuple[int, ...]]]
         '''
-        pass
+        error_struct: dict[str, tuple[int, ...]] = {}
+        error_location: tuple[int, ...] = (line_index, )
+        if matchObj := self.pSelection.search(selection_text):
+            groups: dict[str, Any] = matchObj.groupdict()
+            source: str = groups["source"] #选择界面来源（Source of the selection screen）
+            rarity: Optional[str] = groups["tier"]
+            options_text: str = groups["options"]
+            isValidTier: bool = rarity is None or self.isValidElementTier(rarity, valid_tiers)
+            isValidSource: bool = self.isValidSelectionSource(source, valid_sources)
+            if isValidTier and isValidSource:
+                #位阶（Tier）
+                tier_norm: Optional[str] = None if rarity is None else self.normalize_tier(rarity, tier_map) #选择界面位阶（Selection screen tier）
+                #来源（Source）
+                sourceKey: str = source_map[source.lower()]
+                #选项部分（Option part）
+                picked_count: int = 0 #记录选择的选项数量以便校验（Record the number of selected options for verification）
+                options_supply: list[Option] = []
+                options_select: list[Option] = []
+                for i, option_text in enumerate(options_text.split(self.separator)):
+                    status, option_select, error = self.parse_option_tree(option_text, valid_tiers, tier_map, valid_names, elementId_name_map, tier_norm, line_index = line_index, option_index = i)
+                    if option_select is None:
+                        return (status, None, error)
+                    option_supply: Option = copy.deepcopy(option_select)
+                    if "picked" in option_supply:
+                        del option_supply["picked"]
+                    else:
+                        picked_count += option_supply.get("picked", False)
+                    if "derivation" in option_supply:
+                        del option_supply["derivation"]
+                    if "mutation" in option_supply:
+                        del option_supply["mutation"]
+                    options_supply.append(option_supply)
+                    options_select.append(option_select)
+                #赋值（Assignment）
+                selection_supply: Selection = {
+                    "action": "supply",
+                    "selections": options_supply,
+                    "source": sourceKey
+                }
+                selection_select: Selection = {
+                    "action": "select",
+                    "selections": options_select,
+                    "source": sourceKey
+                }
+                if tier_norm is not None:
+                    selection_supply["tier"] = tier_norm
+                    selection_select["tier"] = tier_norm
+                if self.isValidSelectionTiers(selection_select):
+                    if picked_count == 0:
+                        return (0, [selection_supply], error_struct)
+                    elif picked_count == 1:
+                        return (0, [selection_supply, selection_select], error_struct)
+                    else:
+                        error_struct["INCORRECT_PICK_COUNT"] = error_location
+                        return (5, None, error_struct)
+                else:
+                    error_struct["NOTGIVEN_SELECTION_TIERS"] = error_location
+                    return (5, None, error_struct)
+            else:
+                if not isValidTier:
+                    error_struct["INVALID_SELECTION_TIER"] = error_location
+                if not isValidSource:
+                    error_struct["INVALID_SELECTION_SOURCE"] = error_location
+                return (5, None, error_struct)
+        else:
+            error_struct["NOT_MATCHED"] = error_location
+            return (4, None, error_struct)
 
 class LoLRandomElementSequence:
     VALID_TIERS_STR: set[str] = {"Silver", "Gold", "Prismatic", "Sheenglow"} #存储所有合法的位阶（Store all valid tiers）
