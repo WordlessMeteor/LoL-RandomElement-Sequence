@@ -923,8 +923,8 @@ class TimelineParser:
             if isContent_leftBracket(i) or isContent_rightBracket(i): #作为正文部分的括号应当直接添加为独立选项文本的一部分（Parenthesis as a part of the content should be appended into the end of the individual option text）
                 option_text_tmp += char
             elif char in {"→", "+", "）", ")"}: #标志一个独立选项的结束（Marks the end of an individual option）
-                #构建选项和设置父子关系（Construct the option and set the parent-child relationship）
-                if not ((char == "）" or char != ")") and option_text_tmp.strip() == ""): #在遇到两个连续的右括号时，独立选项文本会变成空字符串或一堆空格。此时不应对现存选项执行任何操作（When the program encounters two consecutive right parentheses, the individual option text will become an empty string or spaces. In that case, no operation should be performed to any present option）
+                #构建选项（Construct the option）
+                if option_text_tmp.strip() != "": #在遇到两个连续的结束关系符号时，独立选项文本会变成空字符串或一堆空格。此时不应对现存选项执行任何操作（When the program encounters two consecutive ending relation symbols, the individual option text will become an empty string or spaces. In that case, no operation should be performed to any present option）
                     #根据独立选项文本构建选项（Construct the option based on the individual option text）
                     status, option, error = self.parse_option(option_text_tmp.strip(), valid_tiers, tier_map, valid_names, elementId_name_map, tier_stack[-1], line_index = line_index, option_index_path = (option_index, *index_stack))
                     if option is None:
@@ -934,14 +934,15 @@ class TimelineParser:
                     #追加选项（Append option）
                     option_stack.append(option)
                     tier_stack.append(option.get("tier") or tier_stack[-1]) #这表明，只要在某个时刻，位阶栈的最后一个元素不是None，那么从今往后位阶栈的最后一个元素都不可能是None（This indicates that as soon as the last element of the tier stack isn't None at some point, then from that point forward, the last element of the tier stack can never be None）
-                    #设置指针和父子关系（Set the pointer and the parent-child relationship）
-                    if char in {"+", "）", ")"}:
-                        parent_option: Option = option_stack[-2] #不需要担心下标越界问题，因为在遇到这些字符的时候，选项栈中一定存在至少两个元素。这一行代码解释了选项栈的存在的必要性（No worries about IndexError. When the program encounters any of these characters, there must be at least two elements in the option stack. This line of code explains the necessity of existence of the option stack）
-                        if not "derivation" in parent_option: #异常处理，同时适配严格的类型检查模式。如果前面程序书写正确的话，程序不会执行此分支（Exception handling, meanwhile adapt to the strict type checking mode. If the program was written correctly previously, this branch shouldn't be executed）
-                            parent_option["derivation"] = []
-                        parent_option["derivation"].append(option)
-                #回退指针（Roll back the pointer）
+                #设置指针（Set the pointer）
                 if char in {"+", "）", ")"}:
+                    #设置父子关系（Set the parent-child relationship）
+                    parent_option: Option = option_stack[-2] #不需要担心下标越界问题，因为在遇到这些字符的时候，选项栈中一定存在至少两个元素。这一行代码解释了选项栈的存在的必要性（No worries about IndexError. When the program encounters any of these characters, there must be at least two elements in the option stack. This line of code explains the necessity of existence of the option stack）
+                    child_option: Option = option_stack[-1]
+                    if not "derivation" in parent_option: #异常处理，同时适配严格的类型检查模式。如果前面程序书写正确的话，程序不会执行此分支（Exception handling, meanwhile adapt to the strict type checking mode. If the program was written correctly previously, this branch shouldn't be executed）
+                        parent_option["derivation"] = []
+                    parent_option["derivation"].append(child_option)
+                    #回退指针（Roll back the pointer）
                     if char == "+": #兄弟结点（Sibling）
                         index_stack[-1] += 1 #递增当前索引（Increment the current index）
                     else:
