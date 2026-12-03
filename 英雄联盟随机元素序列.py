@@ -3646,6 +3646,28 @@ class SequenceCLI:
                         else:
                             print("请输入%d到%d之间的非零整数。\nPlease input a non-zero integer between %d and %d." %(revert_index_min, revert_index_max, revert_index_min, revert_index_max))
     
+    def export_selection_json(self) -> None:
+        '''
+        将当前正在操作的随机元素序列对象的选择行为数据导出为本地json文件。<br>Export the selection behavior data of the currently active `LoLRandomElementSequence` object to a local json file.
+        '''
+        print("请输入一个选择行为数据json文件路径。\nPlease input the path of a json file of the selection behavior data.")
+        while True:
+            file_path: str = input()
+            if file_path == "":
+                continue
+            elif file_path == "0":
+                break
+            else:
+                os.makedirs(os.path.dirname(file_path), exist_ok = True)
+                try:
+                    with open(file_path, "w", encoding = "utf-8") as fp:
+                        json.dump(self.sequence.selections, fp, indent = 4, ensure_ascii = False)
+                except PermissionError:
+                    print("拒绝访问。\nAccess denied.")
+                else:
+                    print("导出成功。\nExport succeeded.")
+                    break
+    
     def copy_counter_PR_cli(self) -> int:
         '''
         将随机元素计数器复制到适用于Adobe Premiere Pro软件的剪贴板中的主函数。<br>The main function that copies random element counters into the clipboard for Adobe Premiere Pro software.
@@ -3779,7 +3801,7 @@ class SequenceCLI:
         '''
         导出选项的入口。<br>Entrance to export options.
         '''
-        print("请选择一个导出选项：\nPlease select an export option:\n1\t选择行为序列 → 时间轴文本（Selection behavior sequence -> Timeline text）\n2\t计数器快照 → PR剪贴板（Counter snapshot -> PR clipboard）\n3\t计数器序列 → 表格（Counter sequence -> Table）")
+        print("请选择一个导出选项：\nPlease select an export option:\n1\t选择行为序列 → 时间轴文本（Selection behavior sequence -> Timeline text）\n2\t选择行为序列 → Json文件（Selection behavior sequence -> Json file）\n3\t计数器快照 → PR剪贴板（Counter snapshot -> PR clipboard）\n4\t计数器序列 → 表格（Counter sequence -> Table）")
         while True:
             option: str = input()
             if option == "":
@@ -3793,8 +3815,10 @@ class SequenceCLI:
                     pyperclip.copy(result)
                     print("时间轴文本已复制到剪贴板。\nTimeline text has been copied to the clipboard.")
             elif option[0] == "2":
-                self.copy_counter_PR_cli()
+                self.export_selection_json()
             elif option[0] == "3":
+                self.copy_counter_PR_cli()
+            elif option[0] == "4":
                 result: str = self.export_counter_table()
                 if result != "":
                     print(result)
@@ -3804,7 +3828,7 @@ class SequenceCLI:
             else:
                 print("您的输入有误！请重新输入。\nERROR input! Please try again.")
                 continue
-            print("请选择一个导出选项：\nPlease select an export option:\n1\t选择行为序列 → 时间轴文本（Selection behavior sequence -> Timeline text）\n2\t计数器快照 → PR剪贴板（Counter snapshot -> PR clipboard）\n3\t计数器序列 → 表格（Counter sequence -> Table）")
+            print("请选择一个导出选项：\nPlease select an export option:\n1\t选择行为序列 → 时间轴文本（Selection behavior sequence -> Timeline text）\n2\t选择行为序列 → Json文件（Selection behavior sequence -> Json file）\n3\t计数器快照 → PR剪贴板（Counter snapshot -> PR clipboard）\n4\t计数器序列 → 表格（Counter sequence -> Table）")
     
     def reset_sequence(self) -> None:
         '''

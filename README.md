@@ -28,23 +28,31 @@ Sequence operation
 │   ├── 3: Name identification strategy
 │   ├── 4: Name export strategy
 │   ├── 5: Tier export strategy
-│   └── 6: Input language and Output language
+│   ├── 6: Input language
+│   ├── 7: Output language
+│   └── 8: Random element count strategy
 ├── 1: Add selections
 │   ├── 0: Return to the last layer
 │   ├── 1: Line by line
 │   └── 2: From file
+│       ├── 0: Return to the main menu
+│       ├── 1: Timeline text
+│       └── 2: Json
 ├── 2: Revert selections
 ├── 3: Export selections
 │   ├── 0: Return to the last layer
 │   ├── 1: Selection behavior sequence -> Timeline text
-│   ├── 2: Counter snapshot -> PR clipboard
-│   └── 3: Counter sequence -> Table
+│   ├── 2: Selection behavior sequence -> Json file
+│   ├── 3: Counter snapshot -> PR clipboard
+│   └── 4: Counter sequence -> Table
 ├── 4: Reset selections
 └── 5: Output current settings
 ```
 
 ## User Manual
 The program provides very detailed hints to help users understand how to use its features. Some additional notes are listed below.
+### 1/2/1: Timeline text
+
 ### 3/2: Counter snapshot -> PR clipboard
 1. Following this example, enter stat anvil sequence data and save it into a text file or a json file.
     - Timeline text: [Stat Anvil Sequence - Malphite.txt](example/v2/StatAnvilSequence-Malphite-en_US.txt)
