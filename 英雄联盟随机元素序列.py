@@ -34,7 +34,7 @@ class ClipboardUtils:
         win32clipboard.CF_WAVE: "CF_WAVE"
     } #为每个预定义的格式编号指定一个名称（Specify each pre-defined format id with a name）
     REQUIRED_CLIPBOARD_FORMATS_PR: list[str] = ["DataObject", "CF_UNICODETEXT", "Photoshop Text", "Adobe Text Engine 2.0", "CF_LOCALE", "CF_TEXT", "CF_OEMTEXT"] #Premiere Pro软件的文本框涉及到的剪贴板格式（Clipboard formats involved in a text box of Premiere Pro software）
-    clipboard_formats: dict[str, int] = {} #系统剪贴板格式字典，键是格式名称，值是格式序号（System clipboard format dictionary. Each key is the format name and each value is the format id）
+    clipboard_formats: dict[str, int] = {} #当前句柄的系统剪贴板格式字典，键是格式名称，值是格式序号（System clipboard format dictionary of the current handle. Each key is the format name and each value is the format id）
     
     @classmethod
     def get_clipboard_formats(cls, hWnd: Optional[HANDLEType] = None) -> dict[str, int]:
@@ -63,8 +63,20 @@ class ClipboardUtils:
             formats[next_formatName] = next_formatId
             current_formatId = next_formatId
         win32clipboard.CloseClipboard()
-        cls.clipboard_formats.update(formats)
         return formats
+    
+    @classmethod
+    def update_clipboard_formats(cls) -> None:
+        '''
+        更新当前句柄的系统剪贴板格式信息。<br>Update the system clipboard format information of the current handle.
+        
+        注意：如果想要在程序的生命周期内获取其它句柄的剪贴板格式信息，请采用以下步骤：<br>Note: To get the clipboard format information of other handles during the program lifecycle, please follow the steps below:
+        1. 在本类的外部定义一个空的剪贴板格式字典。<br>Define an empty clipboard format dictionary outside this class.
+        2. 调用获取剪贴板格式方法，并传入合适的剪贴板窗口句柄。<br>Call `get_clipboard_formats` method and pass the appropriate clipboard window handle into it.
+        3. 最后用返回值来更新字典。<br>Finally, update the dictionary using the returned value.
+        '''
+        formats: dict[str, int] = cls.get_clipboard_formats() #这里不为窗口句柄参数指定任何内容，表明本方法只适用于当前句柄（Here `hWnd` parameter isn't specified with any value, which indicates that this method only applies to the current handle）
+        cls.clipboard_formats.update(formats)
     
     #解析PR文本框剪贴板（Resolve PR textbox clipboard）
     @classmethod
@@ -3645,7 +3657,7 @@ class SequenceCLI:
         :rtype: int
         '''
         #更新系统剪贴板格式（Update system clipboard formats）
-        ClipboardUtils.get_clipboard_formats()
+        ClipboardUtils.update_clipboard_formats()
         #检查剪贴板格式（Check clipboard formats）
         missing_clipboard_formats: list[str] = [_ for _ in ClipboardUtils.REQUIRED_CLIPBOARD_FORMATS_PR if not _ in ClipboardUtils.clipboard_formats]
         if len(missing_clipboard_formats) > 0:
