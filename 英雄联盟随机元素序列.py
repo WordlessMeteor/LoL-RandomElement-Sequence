@@ -4,212 +4,225 @@ from collections import deque
 from pywintypes import HANDLEType
 
 #第一部分：PR剪贴板仿真模拟（Part 1: PR clipboard simulation）
-STANDARD_FORMATS: dict[int, str] = {
-    win32clipboard.CF_BITMAP: "CF_BITMAP",
-    win32clipboard.CF_DIB: "CF_DIB",
-    win32clipboard.CF_DIBV5: "CF_DIBV5",
-    win32clipboard.CF_DIF: "CF_DIF",
-    win32clipboard.CF_DSPBITMAP: "CF_DSPBITMAP",
-    win32clipboard.CF_DSPENHMETAFILE: "CF_DSPENHMETAFILE",
-    win32clipboard.CF_DSPMETAFILEPICT: "CF_DSPMETAFILEPICT",
-    win32clipboard.CF_DSPTEXT: "CF_DSPTEXT",
-    win32clipboard.CF_ENHMETAFILE: "CF_ENHMETAFILE",
-    win32clipboard.CF_HDROP: "CF_HDROP",
-    win32clipboard.CF_LOCALE: "CF_LOCALE",
-    win32clipboard.CF_MAX: "CF_MAX",
-    win32clipboard.CF_METAFILEPICT: "CF_METAFILEPICT",
-    win32clipboard.CF_OEMTEXT: "CF_OEMTEXT",
-    win32clipboard.CF_OWNERDISPLAY: "CF_OWNERDISPLAY",
-    win32clipboard.CF_PALETTE: "CF_PALETTE",
-    win32clipboard.CF_PENDATA: "CF_PENDATA",
-    win32clipboard.CF_RIFF: "CF_RIFF",
-    win32clipboard.CF_SYLK: "CF_SYLK",
-    win32clipboard.CF_TEXT: "CF_TEXT",
-    win32clipboard.CF_TIFF: "CF_TIFF",
-    win32clipboard.CF_UNICODETEXT: "CF_UNICODETEXT",
-    win32clipboard.CF_WAVE: "CF_WAVE"
-} #为每个预定义的格式编号指定一个名称（Specify each pre-defined format id with a name）
-REQUIRED_CLIPBOARD_FORMATS_PR: list[str] = ["DataObject", "CF_UNICODETEXT", "Photoshop Text", "Adobe Text Engine 2.0", "Ole Private Data", "CF_LOCALE", "CF_TEXT", "CF_OEMTEXT"] #Premiere Pro软件的文本框涉及到的剪贴板格式（Clipboard formats involved in a text box of Premiere Pro software）
-
-def get_clipboard_formats(hWnd: Optional[HANDLEType] = None) -> dict[str, int]:
+class ClipboardUtils:
     '''
-    获取当前剪贴板中的所有格式编号及其名称。<br>Get all available formats' ids and names in the current clipboard.
+    该类没有任何实例属性。该类只收集一些方法。所有方法都是类方法，可直接引用该类调用。<br>This class doesn't have any instance attributes. The class serves merely as a collection of methods. All of these methods are class methods and can be invoked by referencing the class directly.
+    '''
+    STANDARD_FORMATS: dict[int, str] = {
+        win32clipboard.CF_BITMAP: "CF_BITMAP",
+        win32clipboard.CF_DIB: "CF_DIB",
+        win32clipboard.CF_DIBV5: "CF_DIBV5",
+        win32clipboard.CF_DIF: "CF_DIF",
+        win32clipboard.CF_DSPBITMAP: "CF_DSPBITMAP",
+        win32clipboard.CF_DSPENHMETAFILE: "CF_DSPENHMETAFILE",
+        win32clipboard.CF_DSPMETAFILEPICT: "CF_DSPMETAFILEPICT",
+        win32clipboard.CF_DSPTEXT: "CF_DSPTEXT",
+        win32clipboard.CF_ENHMETAFILE: "CF_ENHMETAFILE",
+        win32clipboard.CF_HDROP: "CF_HDROP",
+        win32clipboard.CF_LOCALE: "CF_LOCALE",
+        win32clipboard.CF_MAX: "CF_MAX",
+        win32clipboard.CF_METAFILEPICT: "CF_METAFILEPICT",
+        win32clipboard.CF_OEMTEXT: "CF_OEMTEXT",
+        win32clipboard.CF_OWNERDISPLAY: "CF_OWNERDISPLAY",
+        win32clipboard.CF_PALETTE: "CF_PALETTE",
+        win32clipboard.CF_PENDATA: "CF_PENDATA",
+        win32clipboard.CF_RIFF: "CF_RIFF",
+        win32clipboard.CF_SYLK: "CF_SYLK",
+        win32clipboard.CF_TEXT: "CF_TEXT",
+        win32clipboard.CF_TIFF: "CF_TIFF",
+        win32clipboard.CF_UNICODETEXT: "CF_UNICODETEXT",
+        win32clipboard.CF_WAVE: "CF_WAVE"
+    } #为每个预定义的格式编号指定一个名称（Specify each pre-defined format id with a name）
+    REQUIRED_CLIPBOARD_FORMATS_PR: list[str] = ["DataObject", "CF_UNICODETEXT", "Photoshop Text", "Adobe Text Engine 2.0", "CF_LOCALE", "CF_TEXT", "CF_OEMTEXT"] #Premiere Pro软件的文本框涉及到的剪贴板格式（Clipboard formats involved in a text box of Premiere Pro software）
+    clipboard_formats: dict[str, int] = {} #系统剪贴板格式字典，键是格式名称，值是格式序号（System clipboard format dictionary. Each key is the format name and each value is the format id）
     
-    :param hWnd: 窗口句柄。如果未指定，则使用当前活动的剪贴板窗口。<br>A handle to the window. If not specified, the currently active clipboard window will be used.
-    :type hWnd: pywintypes.HANDLEType
-    :return: 格式字典。键是名称，值是编号。<br>A format dictionary, where each key is a name and each value is an id.
-    :rtype: dict[int, str]
-    '''
-    win32clipboard.OpenClipboard(hWnd)
-    formats: dict[int, str] = {}
-    current_formatId: int = 0
-    while True:
-        next_formatId: int = win32clipboard.EnumClipboardFormats(current_formatId)
-        if next_formatId == 0:
-            break
-        elif next_formatId in STANDARD_FORMATS:
-            next_formatName: str = STANDARD_FORMATS[next_formatId]
-        else:
-            try:
-                next_formatName = win32clipboard.GetClipboardFormatName(next_formatId)
-            except:
-                next_formatName = str(next_formatId)        
-        formats[next_formatName] = next_formatId
-        current_formatId = next_formatId
-    win32clipboard.CloseClipboard()
-    return formats
-
-#解析PR文本框剪贴板（Resolve PR textbox clipboard）
-def traverse_PRClipboard_Photoshop_Text(source: bytes, data: Any, indent_level: int = 0) -> bytes:
-    '''
-    遍历一段由格式名称为“Photoshop Text”的PR剪贴板转化而成的Python字典，将各键和值通过递归的形式追加到一个字符串中。<br>Traverse a Python dictionary converted from a PR clipboard with format name "Photoshop Text", and append all keys and values into a byte string recursively.
+    @classmethod
+    def get_clipboard_formats(cls, hWnd: Optional[HANDLEType] = None) -> dict[str, int]:
+        '''
+        获取当前剪贴板中的所有格式编号及其名称。<br>Get all available formats' ids and names in the current clipboard.
+        
+        :param hWnd: 窗口句柄。如果未指定，则使用当前活动的剪贴板窗口。<br>A handle to the window. If not specified, the currently active clipboard window will be used.
+        :type hWnd: pywintypes.HANDLEType
+        :return: 格式字典。键是名称，值是编号。<br>A format dictionary, where each key is a name and each value is an id.
+        :rtype: dict[str, int]
+        '''
+        win32clipboard.OpenClipboard(hWnd)
+        formats: dict[str, int] = {}
+        current_formatId: int = 0
+        while True:
+            next_formatId: int = win32clipboard.EnumClipboardFormats(current_formatId)
+            if next_formatId == 0:
+                break
+            elif next_formatId in cls.STANDARD_FORMATS:
+                next_formatName: str = cls.STANDARD_FORMATS[next_formatId]
+            else:
+                try:
+                    next_formatName = win32clipboard.GetClipboardFormatName(next_formatId)
+                except:
+                    next_formatName = str(next_formatId)        
+            formats[next_formatName] = next_formatId
+            current_formatId = next_formatId
+        win32clipboard.CloseClipboard()
+        cls.clipboard_formats.update(formats)
+        return formats
     
-    :param source: 原始字节字符串。作为参数的同时也作为返回值。<br>The original byte string. It acts as both the parameter and the returned value.
-    :type source: bytes
-    :param data: 遍历PR剪贴板字典过程中的部分数据。<br>A part of PR clipboard dictionary data.
-    :type data: Any
-    :param indent_level: 缩进层数。默认为0。<br>Recursive layer. 0 by default.
-    
-        注意，Premiere Pro的文本框的剪贴板数据缩进写法和json数据的标准缩进写法有所不同，其缩进层数不能按照常规json的缩进来看待。因此`indent_level`不等于函数调用参数。<br>Note that the indentation of a piece of PR textbox clipboard data are somehow different from that of a piece pf json data, so the indentation can't directly inherit from that json's. Therefore, `indent_level` isn't equal to the function call level.
-    :type indent_level: int
-    '''
-    if isinstance(data, dict):
-        source += b"\n" + b"\t" * indent_level
-        source += b"<<"
-        indent_level += 1
-        for (key, value) in data.items():
+    #解析PR文本框剪贴板（Resolve PR textbox clipboard）
+    @classmethod
+    def traverse_PRClipboard_Photoshop_Text(cls, source: bytes, data: Any, indent_level: int = 0) -> bytes:
+        '''
+        遍历一段由格式名称为“Photoshop Text”的PR剪贴板转化而成的Python字典，将各键和值通过递归的形式追加到一个字符串中。<br>Traverse a Python dictionary converted from a PR clipboard with format name "Photoshop Text", and append all keys and values into a byte string recursively.
+        
+        :param source: 原始字节字符串。作为参数的同时也作为返回值。<br>The original byte string. It acts as both the parameter and the returned value.
+        :type source: bytes
+        :param data: 遍历PR剪贴板字典过程中的部分数据。<br>A part of PR clipboard dictionary data.
+        :type data: Any
+        :param indent_level: 缩进层数。默认为0。<br>Recursive layer. 0 by default.
+        
+            注意，Premiere Pro的文本框的剪贴板数据缩进写法和json数据的标准缩进写法有所不同，其缩进层数不能按照常规json的缩进来看待。因此`indent_level`不等于方法调用参数。<br>Note that the indentation of a piece of PR textbox clipboard data are somehow different from that of a piece pf json data, so the indentation can't directly inherit from that json's. Therefore, `indent_level` isn't equal to the method call level.
+        :type indent_level: int
+        '''
+        if isinstance(data, dict):
             source += b"\n" + b"\t" * indent_level
-            source += b"/" + key.encode()
-            source = traverse_PRClipboard_Photoshop_Text(source, value, indent_level = indent_level)
-        indent_level -= 1
-        source += b"\n" + b"\t" * indent_level
-        source += b">>"
-    elif isinstance(data, list):
-        if len(data) == 0:
-            source += b" [ ]"
-        else:
-            if all(map(lambda x: isinstance(x, (int | float)), data)):
-                data_transform: list[str] = list(map(lambda x: "0.0" if x == 0 else str(x).replace("0.", ".") if x > -1 and x < 1 else str(x), data))
-                source += (" [ " + " ".join(data_transform) + " ]").encode() #在使用默认编码的情况下，字节字符串和字面字符串的形式一定是相同（Using the default encoding, the form of the literal string must be the same as the byte string）
-            else:
-                source += b" ["
-                #indent_level += 1 #根据实际测试下来，方括号不会更改制表位个数（According to practice, square bracket doesn't change the number of tabs）
-                for elem in data:
-                    source = traverse_PRClipboard_Photoshop_Text(source, elem, indent_level = indent_level)
-                #indent_level -= 1
+            source += b"<<"
+            indent_level += 1
+            for (key, value) in data.items():
                 source += b"\n" + b"\t" * indent_level
-                source += b"]"
-    else:
-        source += b" "
-        if isinstance(data, bytes):
-            source += b"(%s)" %data
-        elif isinstance(data, str):
-            source += b"/" + data.encode()
-        elif isinstance(data, bool):
-            source += str(data).lower().encode()
-        elif isinstance(data, int):
-            source += str(data).encode()
-        elif isinstance(data, float):
-            data_norm: str = "0.0" if data == 0 else str(data).replace("0.", ".") if data > -1 and data < 1 else str(data)
-            source += data_norm.encode()
-        else:
-            source += b"(%s)" %(data.encode())
-    return source
-
-def restore_PRClipboard_Photoshop_Text(data: dict[str, Any]) -> bytes:
-    '''
-    将从PR文本框中复制到剪贴板中的内容中格式名称为“Photoshop Text”的文本解析成的Python字典还原成原始字节字符串。<br>Transform a Python dictionary parsed from the text with format name "Photoshop Text" in the content copied from a PR textbox into the raw byte string.
-    
-    如果这个字典曾经被json序列化过，那么需要处理字节串。只需要识别开头是“b"”以及结尾是“"”的字符串即可。<br>If this dictionary has been JSON serialized once, then the user should deal with the byte strings. Judge whether this string starts with 'b"' and ends with '"'.
-    
-    :param data: 格式名称为“Photoshop Text”的PR剪贴板的Json数据。<br>Json data from a PR clipboard with format name "Photoshop Text".
-    :type data: dict[str, Any]
-    :return: 原始字节字符串。<br>Raw byte string.
-    :rtype: bytes
-    '''
-    source: bytes = traverse_PRClipboard_Photoshop_Text(b"\n", data)
-    return source
-
-def traverse_PRClipboard_Adobe_Text_Engine_v2(source: bytes, data: Any) -> bytes: #和“Photoshop Text”不同，“Adobe Text Engine 2.0”格式是没有缩进的（Different from "Photoshop Text", format "Adobe Text Engine 2.0" doesn't have any indentation）
-    '''
-    遍历一段由格式名称为“Adobe Text Engine 2.0”的PR剪贴板转化而成的Python字典，将各键和值通过递归的形式追加到一个字符串中。<br>Traverse a Python dictionary converted from a PR clipboard with format name "Adobe Text Engine 2.0", and append all keys and values into a byte string recursively.
-    
-    :param source: 原始字节字符串。作为参数的同时也作为返回值。<br>The original byte string. It acts as both the parameter and the returned value.
-    :type source: bytes
-    :param data: 遍历PR剪贴板字典过程中的部分数据。<br>A part of PR clipboard dictionary data.
-    :type data: Any
-    '''
-    source += b" "
-    if isinstance(data, dict):
-        source += b"<<"
-        for (key, value) in data.items():
-            source += b" /" + key.encode()
-            source = traverse_PRClipboard_Adobe_Text_Engine_v2(source, value)
-        source += b" >>"
-    elif isinstance(data, list):
-        if len(data) == 0:
-            source += b"[ ]"
-        else:
-            if all(map(lambda x: isinstance(x, (int | float)), data)):
-                data_transform: list[str] = list(map(lambda x: "0.0" if x == 0 else str(x).replace("0.", ".") if x > -1 and x < 1 else str(x), data))
-                source += ("[ " + " ".join(data_transform) + " ]").encode() #在使用默认编码的情况下，字节字符串和字面字符串的形式一定是相同（Using the default encoding, the form of the literal string must be the same as the byte string）
+                source += b"/" + key.encode()
+                source = cls.traverse_PRClipboard_Photoshop_Text(source, value, indent_level = indent_level)
+            indent_level -= 1
+            source += b"\n" + b"\t" * indent_level
+            source += b">>"
+        elif isinstance(data, list):
+            if len(data) == 0:
+                source += b" [ ]"
             else:
-                source += b"["
-                for elem in data:
-                    source = traverse_PRClipboard_Adobe_Text_Engine_v2(source, elem)
-                source += b" ]"
-    else:
-        if isinstance(data, bytes):
-            source += b"(%s)" %data
-        elif isinstance(data, str):
-            source += b"/" + data.encode()
-        elif isinstance(data, bool):
-            source += str(data).lower().encode()
-        elif isinstance(data, int):
-            source += str(data).encode()
-        elif isinstance(data, float):
-            data_norm: str = "0.0" if data == 0 else str(data).replace("0.", ".") if data > -1 and data < 1 else str(data)
-            source += data_norm.encode()
+                if all(map(lambda x: isinstance(x, (int | float)), data)):
+                    data_transform: list[str] = list(map(lambda x: "0.0" if x == 0 else str(x).replace("0.", ".") if x > -1 and x < 1 else str(x), data))
+                    source += (" [ " + " ".join(data_transform) + " ]").encode() #在使用默认编码的情况下，字节字符串和字面字符串的形式一定是相同（Using the default encoding, the form of the literal string must be the same as the byte string）
+                else:
+                    source += b" ["
+                    #indent_level += 1 #根据实际测试下来，方括号不会更改制表位个数（According to practice, square bracket doesn't change the number of tabs）
+                    for elem in data:
+                        source = cls.traverse_PRClipboard_Photoshop_Text(source, elem, indent_level = indent_level)
+                    #indent_level -= 1
+                    source += b"\n" + b"\t" * indent_level
+                    source += b"]"
         else:
-            source += b"(%s)" %(data.encode())
-    return source
-
-def restore_PRClipboard_Adobe_Text_Engine_v2(data: dict[str, Any]) -> bytes:
-    '''
-    将从PR文本框中复制到剪贴板中的内容中格式名称为“Adobe Text Engine 2.0”的文本解析成的Python字典还原成原始字节字符串。<br>Transform a Python dictionary parsed from the text with format name "Adobe Text Engine 2.0" in the content copied from a PR textbox into the raw byte string.
+            source += b" "
+            if isinstance(data, bytes):
+                source += b"(%s)" %data
+            elif isinstance(data, str):
+                source += b"/" + data.encode()
+            elif isinstance(data, bool):
+                source += str(data).lower().encode()
+            elif isinstance(data, int):
+                source += str(data).encode()
+            elif isinstance(data, float):
+                data_norm: str = "0.0" if data == 0 else str(data).replace("0.", ".") if data > -1 and data < 1 else str(data)
+                source += data_norm.encode()
+            else:
+                source += b"(%s)" %(data.encode())
+        return source
     
-    如果这个字典曾经被json序列化过，那么需要处理字节串。只需要识别开头是“b"”以及结尾是“"”的字符串即可。<br>If this dictionary has been JSON serialized once, then the user should deal with the byte strings. Judge whether this string starts with 'b"' and ends with '"'.
+    @classmethod
+    def restore_PRClipboard_Photoshop_Text(cls, data: dict[str, Any]) -> bytes:
+        '''
+        将从PR文本框中复制到剪贴板中的内容中格式名称为“Photoshop Text”的文本解析成的Python字典还原成原始字节字符串。<br>Transform a Python dictionary parsed from the text with format name "Photoshop Text" in the content copied from a PR textbox into the raw byte string.
+        
+        如果这个字典曾经被json序列化过，那么需要处理字节串。只需要识别开头是“b"”以及结尾是“"”的字符串即可。<br>If this dictionary has been JSON serialized once, then the user should deal with the byte strings. Judge whether this string starts with 'b"' and ends with '"'.
+        
+        :param data: 格式名称为“Photoshop Text”的PR剪贴板的Json数据。<br>Json data from a PR clipboard with format name "Photoshop Text".
+        :type data: dict[str, Any]
+        :return: 原始字节字符串。<br>Raw byte string.
+        :rtype: bytes
+        '''
+        source: bytes = cls.traverse_PRClipboard_Photoshop_Text(b"\n", data)
+        return source
     
-    :param data: 格式名称为“Adobe Text Engine 2.0”的PR剪贴板的Json数据。<br>Json data from a PR clipboard with format name "Adobe Text Engine 2.0".
-    :type data: dict[str, Any]
-    :return: 原始字节字符串。<br>Raw byte string.
-    :rtype: bytes
-    '''
-    source: bytes = traverse_PRClipboard_Adobe_Text_Engine_v2(b"", data)[3:-3] #原始数据不带开头和结尾的管道符（The raw data don't have the starting and ending pipes）
-    return source
-
-#准备一些编码转换函数（Prepare some encoding transformation function）
-def decodePSText(b: bytes) -> str:
-    '''
-    解析一段PS文本。<br>Resolve a "Photoshop Text".
+    @classmethod
+    def traverse_PRClipboard_Adobe_Text_Engine_v2(cls, source: bytes, data: Any) -> bytes: #和“Photoshop Text”不同，“Adobe Text Engine 2.0”格式是没有缩进的（Different from "Photoshop Text", format "Adobe Text Engine 2.0" doesn't have any indentation）
+        '''
+        遍历一段由格式名称为“Adobe Text Engine 2.0”的PR剪贴板转化而成的Python字典，将各键和值通过递归的形式追加到一个字符串中。<br>Traverse a Python dictionary converted from a PR clipboard with format name "Adobe Text Engine 2.0", and append all keys and values into a byte string recursively.
+        
+        :param source: 原始字节字符串。作为参数的同时也作为返回值。<br>The original byte string. It acts as both the parameter and the returned value.
+        :type source: bytes
+        :param data: 遍历PR剪贴板字典过程中的部分数据。<br>A part of PR clipboard dictionary data.
+        :type data: Any
+        '''
+        source += b" "
+        if isinstance(data, dict):
+            source += b"<<"
+            for (key, value) in data.items():
+                source += b" /" + key.encode()
+                source = cls.traverse_PRClipboard_Adobe_Text_Engine_v2(source, value)
+            source += b" >>"
+        elif isinstance(data, list):
+            if len(data) == 0:
+                source += b"[ ]"
+            else:
+                if all(map(lambda x: isinstance(x, (int | float)), data)):
+                    data_transform: list[str] = list(map(lambda x: "0.0" if x == 0 else str(x).replace("0.", ".") if x > -1 and x < 1 else str(x), data))
+                    source += ("[ " + " ".join(data_transform) + " ]").encode() #在使用默认编码的情况下，字节字符串和字面字符串的形式一定是相同（Using the default encoding, the form of the literal string must be the same as the byte string）
+                else:
+                    source += b"["
+                    for elem in data:
+                        source = cls.traverse_PRClipboard_Adobe_Text_Engine_v2(source, elem)
+                    source += b" ]"
+        else:
+            if isinstance(data, bytes):
+                source += b"(%s)" %data
+            elif isinstance(data, str):
+                source += b"/" + data.encode()
+            elif isinstance(data, bool):
+                source += str(data).lower().encode()
+            elif isinstance(data, int):
+                source += str(data).encode()
+            elif isinstance(data, float):
+                data_norm: str = "0.0" if data == 0 else str(data).replace("0.", ".") if data > -1 and data < 1 else str(data)
+                source += data_norm.encode()
+            else:
+                source += b"(%s)" %(data.encode())
+        return source
     
-    :param b: 在复制一段Premiere Pro的文本框中的文本时，在剪贴板中进行重编码的文本内容。<br>The encoded text in the clipboard after the user copies a piece of text from a textbox in Premiere Pro.
-    :type b: bytes
-    :return: 解码后的原始文本。<be>The original text after decoding.
-    :rtype: str
-    '''
-    return b.replace(b"\\\\", b"\\").replace(rb"\(", b"(").replace(rb"\)", b")").decode("utf-16")
-
-def unicode2PSText(s: str) -> bytes:
-    '''
-    将一段unicode编码的字符串转换成PS文本格式的剪贴板数据中的字节字符串。<br>Convert a unicode-encoded string into a byte string in clipboard data in "Photoshop Text" format.
+    @classmethod
+    def restore_PRClipboard_Adobe_Text_Engine_v2(cls, data: dict[str, Any]) -> bytes:
+        '''
+        将从PR文本框中复制到剪贴板中的内容中格式名称为“Adobe Text Engine 2.0”的文本解析成的Python字典还原成原始字节字符串。<br>Transform a Python dictionary parsed from the text with format name "Adobe Text Engine 2.0" in the content copied from a PR textbox into the raw byte string.
+        
+        如果这个字典曾经被json序列化过，那么需要处理字节串。只需要识别开头是“b"”以及结尾是“"”的字符串即可。<br>If this dictionary has been JSON serialized once, then the user should deal with the byte strings. Judge whether this string starts with 'b"' and ends with '"'.
+        
+        :param data: 格式名称为“Adobe Text Engine 2.0”的PR剪贴板的Json数据。<br>Json data from a PR clipboard with format name "Adobe Text Engine 2.0".
+        :type data: dict[str, Any]
+        :return: 原始字节字符串。<br>Raw byte string.
+        :rtype: bytes
+        '''
+        source: bytes = cls.traverse_PRClipboard_Adobe_Text_Engine_v2(b"", data)[3:-3] #原始数据不带开头和结尾的管道符（The raw data don't have the starting and ending pipes）
+        return source
     
-    :param s: 字符串。具有人类可读性。<br>A human-readable string.
-    :type s: str
-    :return: 适用于PS文本格式的剪贴板数据中的字节字符串。<br>A byte string that can be used in the clipboard data in "Photoshop Text" format.
-    :rtype: bytes
-    '''
-    return b"\xfe\xff" + s.encode("utf-16-be").replace(b"\\", b"\\\\").replace(b"(", rb"\(").replace(b")", rb"\)")
+    #准备一些编码转换方法（Prepare some encoding transformation methods）
+    @classmethod
+    def decodePSText(cls, b: bytes) -> str:
+        '''
+        解析一段PS文本。<br>Resolve a "Photoshop Text".
+        
+        :param b: 在复制一段Premiere Pro的文本框中的文本时，在剪贴板中进行重编码的文本内容。<br>The encoded text in the clipboard after the user copies a piece of text from a textbox in Premiere Pro.
+        :type b: bytes
+        :return: 解码后的原始文本。<be>The original text after decoding.
+        :rtype: str
+        '''
+        return b.replace(b"\\\\", b"\\").replace(rb"\(", b"(").replace(rb"\)", b")").decode("utf-16")
+    
+    @classmethod
+    def unicode2PSText(cls, s: str) -> bytes:
+        '''
+        将一段unicode编码的字符串转换成PS文本格式的剪贴板数据中的字节字符串。<br>Convert a unicode-encoded string into a byte string in clipboard data in "Photoshop Text" format.
+        
+        :param s: 字符串。具有人类可读性。<br>A human-readable string.
+        :type s: str
+        :return: 适用于PS文本格式的剪贴板数据中的字节字符串。<br>A byte string that can be used in the clipboard data in "Photoshop Text" format.
+        :rtype: bytes
+        '''
+        return b"\xfe\xff" + s.encode("utf-16-be").replace(b"\\", b"\\\\").replace(b"(", rb"\(").replace(b")", rb"\)")
 
 #第二部分：随机元素序列处理（Part 2: Random element sequence handling）
 class Option(TypedDict): #仅用于类型注释（Only used for type annotation）
@@ -2467,12 +2480,12 @@ class StatAnvilSequence(LoLRandomElementSequence):
             win32clipboard.EmptyClipboard()
             ##数据对象（DataObject）
             bDataObject: bytes = b"\x00\x00\x00\x00\x00\x00\x00\x00"
-            win32clipboard.SetClipboardData(clipboard_formats["DataObject"], bDataObject)
+            win32clipboard.SetClipboardData(ClipboardUtils.clipboard_formats["DataObject"], bDataObject)
             ##原始文本（CF_UNICODETEXT）
-            win32clipboard.SetClipboardData(clipboard_formats["CF_UNICODETEXT"], anvilTable)
+            win32clipboard.SetClipboardData(ClipboardUtils.clipboard_formats["CF_UNICODETEXT"], anvilTable)
             ##PS文本格式（Photoshop Text）
             ###编码文本（Encoded text）
-            editor_text: bytes = unicode2PSText(anvilTable)
+            editor_text: bytes = ClipboardUtils.unicode2PSText(anvilTable)
             ###段落表单（Paragraph sheet）
             paragraph_count: int = anvilTable.count("\r") + 1
             paragraphSheet_default: dict[str, dict[str, Any]] = {
@@ -2555,7 +2568,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
                     "Hanging": "、。.,"
                 }
             ]
-            kinsokuSet_encoded: list[dict[str, bytes]] = [{key: unicode2PSText(value) for (key, value) in elem.items()} for elem in kinsokuSet]
+            kinsokuSet_encoded: list[dict[str, bytes]] = [{key: ClipboardUtils.unicode2PSText(value) for (key, value) in elem.items()} for elem in kinsokuSet]
             ###日文字符间距规则（Mojikumi set）
             mojiKumiSet: list[dict[str, str]] = [
                 {
@@ -2571,10 +2584,10 @@ class StatAnvilSequence(LoLRandomElementSequence):
                     "InternalName": "Photoshop6MojiKumiSet4"
                 }
             ]
-            mojiKumiSet_encoded: list[dict[str, bytes]] = [{key: unicode2PSText(value) for (key, value) in elem.items()} for elem in mojiKumiSet]
+            mojiKumiSet_encoded: list[dict[str, bytes]] = [{key: ClipboardUtils.unicode2PSText(value) for (key, value) in elem.items()} for elem in mojiKumiSet]
             ###段落表单集合（Paragraph sheet set）
             paragraphSheetSet_element_default: dict[str, Any] = {
-                "Name": unicode2PSText("Normal"),
+                "Name": ClipboardUtils.unicode2PSText("Normal"),
                 "DefaultStyleSheet": 0,
                 "Properties": {
                     "Justification": 0,
@@ -2603,7 +2616,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
             paragraphSheetSet: list[dict[str, Any]] = [paragraphSheetSet_element_default]
             ###样式表单集合（Style sheet set）
             styleSheetSet_element_default: dict[str, Any] = {
-                "Name": unicode2PSText("Normal"),
+                "Name": ClipboardUtils.unicode2PSText("Normal"),
                 "StyleSheetData": {
                     "Font": 2,
                     "FontSize": 12.0,
@@ -2675,7 +2688,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
                     "Synthetic": 0
                 }
             ]
-            fontSet_encoded: list[dict[str, Any]] = [{key: unicode2PSText(value) if key == "Name" else value for (key, value) in elem.items()} for elem in fontSet]
+            fontSet_encoded: list[dict[str, Any]] = [{key: ClipboardUtils.unicode2PSText(value) if key == "Name" else value for (key, value) in elem.items()} for elem in fontSet]
             ###资源字典（Resource dictionary）
             resourceDict: dict[str, Any] = {
                 "KinsokuSet": kinsokuSet_encoded,
@@ -2750,21 +2763,21 @@ class StatAnvilSequence(LoLRandomElementSequence):
                 "ResourceDict": resourceDict,
                 "DocumentResources": resourceDict
             }
-            photoshop_text: bytes = restore_PRClipboard_Photoshop_Text(photoshopText_data)
-            win32clipboard.SetClipboardData(clipboard_formats["Photoshop Text"], photoshop_text)
+            photoshop_text: bytes = ClipboardUtils.restore_PRClipboard_Photoshop_Text(photoshopText_data)
+            win32clipboard.SetClipboardData(ClipboardUtils.clipboard_formats["Photoshop Text"], photoshop_text)
             ##Adobe文本引擎v2（Adobe Text Engine 2.0）
             ###编码文本（Encoded text）
-            editor_text: bytes = unicode2PSText(anvilTable)
+            editor_text: bytes = ClipboardUtils.unicode2PSText(anvilTable)
             ###字体集（Font set）
             fontSet_engine: list[dict[str, dict[str, Any]]] = [
                 {
                     "0": {
                         "99": "CoolTypeFont",
                         "0": {
-                            "0": unicode2PSText("MicrosoftYaHei"),
+                            "0": ClipboardUtils.unicode2PSText("MicrosoftYaHei"),
                             "1": 3,
                             "2": 1,
-                            "5": unicode2PSText("Version 6.31")
+                            "5": ClipboardUtils.unicode2PSText("Version 6.31")
                         }
                     }
                 },
@@ -2772,10 +2785,10 @@ class StatAnvilSequence(LoLRandomElementSequence):
                     "0": {
                         "99": "CoolTypeFont",
                         "0": {
-                            "0": unicode2PSText("MicrosoftYaHei-Bold"),
+                            "0": ClipboardUtils.unicode2PSText("MicrosoftYaHei-Bold"),
                             "1": 3,
                             "2": 1,
-                            "5": unicode2PSText("Version 6.31")
+                            "5": ClipboardUtils.unicode2PSText("Version 6.31")
                         }
                     }
                 },
@@ -2783,7 +2796,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
                     "0": {
                         "99": "CoolTypeFont",
                         "0": {
-                            "0": unicode2PSText("Myriad-Roman"),
+                            "0": ClipboardUtils.unicode2PSText("Myriad-Roman"),
                             "2": 0
                         }
                     }
@@ -2793,24 +2806,24 @@ class StatAnvilSequence(LoLRandomElementSequence):
             kinsokuSet_engine: list[dict[str, dict[str, Any]]] = [
                 {
                     "0": {
-                        "0": unicode2PSText("Hard"),
+                        "0": ClipboardUtils.unicode2PSText("Hard"),
                         "5": {
-                            "0": unicode2PSText("!),.:;?]}¢—’”‰℃℉、。々〉》」』】〕ぁぃぅぇぉっゃゅょゎ゛゜ゝゞァィゥェォッャュョヮヵヶ・ーヽヾ！％），．：；？］｝"),
-                            "1": unicode2PSText("([{£§‘“〈《「『【〒〔＃＄（＠［｛￥"),
-                            "2": unicode2PSText("—‥…"),
-                            "3": unicode2PSText("、。，．"),
+                            "0": ClipboardUtils.unicode2PSText("!),.:;?]}¢—’”‰℃℉、。々〉》」』】〕ぁぃぅぇぉっゃゅょゎ゛゜ゝゞァィゥェォッャュョヮヵヶ・ーヽヾ！％），．：；？］｝"),
+                            "1": ClipboardUtils.unicode2PSText("([{£§‘“〈《「『【〒〔＃＄（＠［｛￥"),
+                            "2": ClipboardUtils.unicode2PSText("—‥…"),
+                            "3": ClipboardUtils.unicode2PSText("、。，．"),
                             "4": 1
                         }
                     }
                 },
                 {
                     "0": {
-                        "0": unicode2PSText("Soft"),
+                        "0": ClipboardUtils.unicode2PSText("Soft"),
                         "5": {
-                            "0": unicode2PSText("’”、。々〉》」』】〕ゝゞ・ヽヾ！），．：；？］｝"),
-                            "1": unicode2PSText("‘“〈《「『【〔（［｛"),
-                            "2": unicode2PSText("—‥…"),
-                            "3": unicode2PSText("、。，．"),
+                            "0": ClipboardUtils.unicode2PSText("’”、。々〉》」』】〕ゝゞ・ヽヾ！），．：；？］｝"),
+                            "1": ClipboardUtils.unicode2PSText("‘“〈《「『【〔（［｛"),
+                            "2": ClipboardUtils.unicode2PSText("—‥…"),
+                            "3": ClipboardUtils.unicode2PSText("、。，．"),
                             "4": 2
                         }
                     }
@@ -2819,7 +2832,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
             ###样式表单集合（Style sheet set）
             styleSheetSet_element_engine_default: dict[str, dict[str, Any]] = {
                 "0": {
-                    "0": unicode2PSText("Normal"),
+                    "0": ClipboardUtils.unicode2PSText("Normal"),
                     "6": {
                         "0": 2,
                         "1": 12.0,
@@ -2947,7 +2960,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
             ###段落表单集合（Paragraph sheet set）
             paragraphSheetSet_element_engine_default: dict[str, dict[str, Any]] = {
                 "0": {
-                    "0": unicode2PSText("Normal"),
+                    "0": ClipboardUtils.unicode2PSText("Normal"),
                     "5": {
                         "0": 0,
                         "1": 0.0,
@@ -2998,7 +3011,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
             ###段落表单（Paragraph sheet）
             paragraphSheet_engine_default: dict[str, dict[str, Any]] = {
                 "0": {
-                    "0": unicode2PSText(""),
+                    "0": ClipboardUtils.unicode2PSText(""),
                     "5": {
                         "0": 0,
                         "31": config[res]["TabWidth"],
@@ -3013,7 +3026,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
             # serializedTextProperties: dict[str, str] = {"normal": config[res]["formatCode"]["normal"], "b": config[res]["formatCode"]["b"], "green": config[res]["formatCode"]["green"], "yellow": config[res]["formatCode"]["yellow"], "purple": config[res]["formatCode"]["purple"]} #预定义一些样式的序列化文本属性（Predefine some styles' serialized text properties）
             styleSheet_engine_default: dict[str, dict[str, Any]] = {
                 "0": {
-                    "0": unicode2PSText(""),
+                    "0": ClipboardUtils.unicode2PSText(""),
                     "5": 0,
                     "6": {
                         "0": 0,
@@ -3058,7 +3071,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
                     }
                 }
             }
-            styleSheet_engine_default["0"]["6"]["86"]["0"] = unicode2PSText(config[res]["formatCode"]["normal"]) #该字符串无法推导得出。用户必须事先在Premiere Pro软件中先套用相关样式，再获取对应的字符串（This string can't be derivated for now. Users must apply the corresponding format in Premiere Pro app and then get this string）
+            styleSheet_engine_default["0"]["6"]["86"]["0"] = ClipboardUtils.unicode2PSText(config[res]["formatCode"]["normal"]) #该字符串无法推导得出。用户必须事先在Premiere Pro软件中先套用相关样式，再获取对应的字符串（This string can't be derivated for now. Users must apply the corresponding format in Premiere Pro app and then get this string）
             styleSheet_runArray_engine: list[dict[str, dict[str, Any]]] = [copy.deepcopy(styleSheet_engine_default) for _ in range(nFormats)]
             for j in range(nFormats):
                 textFormat: str = formatArray[j]
@@ -3066,16 +3079,16 @@ class StatAnvilSequence(LoLRandomElementSequence):
                     pass
                 elif textFormat == "b":
                     styleSheet_runArray_engine[j]["0"]["6"]["0"] = 1 #微软雅黑粗体（MicrosoftYaHei bold）
-                    styleSheet_runArray_engine[j]["0"]["6"]["86"]["0"] = unicode2PSText(config[res]["formatCode"]["b"])
+                    styleSheet_runArray_engine[j]["0"]["6"]["86"]["0"] = ClipboardUtils.unicode2PSText(config[res]["formatCode"]["b"])
                 elif textFormat == "yellow":
                     styleSheet_runArray_engine[j]["0"]["6"]["53"]["0"]["1"] = [1.0, 1.0, 1.0, 0.0] #黄色（Yellow）
-                    styleSheet_runArray_engine[j]["0"]["6"]["86"]["0"] = unicode2PSText(config[res]["formatCode"]["yellow"])
+                    styleSheet_runArray_engine[j]["0"]["6"]["86"]["0"] = ClipboardUtils.unicode2PSText(config[res]["formatCode"]["yellow"])
                 elif textFormat == "purple":
                     styleSheet_runArray_engine[j]["0"]["6"]["53"]["0"]["1"] = [1.0, 1.0, 0.0, 1.0] #紫色（Purple）
-                    styleSheet_runArray_engine[j]["0"]["6"]["86"]["0"] = unicode2PSText(config[res]["formatCode"]["purple"])
+                    styleSheet_runArray_engine[j]["0"]["6"]["86"]["0"] = ClipboardUtils.unicode2PSText(config[res]["formatCode"]["purple"])
                 elif textFormat == "green":
                     styleSheet_runArray_engine[j]["0"]["6"]["53"]["0"]["1"] = [1.0, 0.0, 1.0, 0.0] #绿色（Green）
-                    styleSheet_runArray_engine[j]["0"]["6"]["86"]["0"] = unicode2PSText(config[res]["formatCode"]["green"])
+                    styleSheet_runArray_engine[j]["0"]["6"]["86"]["0"] = ClipboardUtils.unicode2PSText(config[res]["formatCode"]["green"])
             ###汇总赋值（Consolidated assignment）
             adobeTextEngine_data: dict[str, Any] = {
                 "98": {
@@ -3150,17 +3163,17 @@ class StatAnvilSequence(LoLRandomElementSequence):
                     }
                 }
             }
-            adobeTextEngine_text: bytes = restore_PRClipboard_Adobe_Text_Engine_v2(adobeTextEngine_data)
-            win32clipboard.SetClipboardData(clipboard_formats["Adobe Text Engine 2.0"], adobeTextEngine_text)
+            adobeTextEngine_text: bytes = ClipboardUtils.restore_PRClipboard_Adobe_Text_Engine_v2(adobeTextEngine_data)
+            win32clipboard.SetClipboardData(ClipboardUtils.clipboard_formats["Adobe Text Engine 2.0"], adobeTextEngine_text)
             ##对象链接与嵌入私有数据（OLE Private Data）
             # bOlePrivateData: bytes = b"\x00\x00\x00\x00\x08\x01\x00\x00\x01\x00\x00\x00\x03\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\r\x00O\x99\xa7\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\xff\xff\xff\xff\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xc3\xc4 \x8f\xa7\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\xff\xff\xff\xff\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xc4\xc4\x8a\xab\xa7\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\xff\xff\xff\xff\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
-            # win32clipboard.SetClipboardData(clipboard_formats["Ole Private Data"], bOlePrivateData)
+            # win32clipboard.SetClipboardData(ClipboardUtils.clipboard_formats["Ole Private Data"], bOlePrivateData)
             ##区域设置（CF_LOCALE）
-            win32clipboard.SetClipboardData(clipboard_formats["CF_LOCALE"], b"\x04\x08\x00\x00")
+            win32clipboard.SetClipboardData(ClipboardUtils.clipboard_formats["CF_LOCALE"], b"\x04\x08\x00\x00")
             ##ANSI文本（CF_TEXT）
-            win32clipboard.SetClipboardData(clipboard_formats["CF_TEXT"], anvilTable.encode("ansi"))
+            win32clipboard.SetClipboardData(ClipboardUtils.clipboard_formats["CF_TEXT"], anvilTable.encode("ansi"))
             ##GBK文本（CF_OEMTEXT）
-            win32clipboard.SetClipboardData(clipboard_formats["CF_OEMTEXT"], anvilTable.encode("gbk"))
+            win32clipboard.SetClipboardData(ClipboardUtils.clipboard_formats["CF_OEMTEXT"], anvilTable.encode("gbk"))
             win32clipboard.CloseClipboard()
             
             #打印快照内容以便比对（Print snapshot content for the sake of comparison）
@@ -3631,15 +3644,17 @@ class SequenceCLI:
             - 1: 剪贴板格式缺失。<br>Missing clipboard formats.
         :rtype: int
         '''
+        #更新系统剪贴板格式（Update system clipboard formats）
+        ClipboardUtils.get_clipboard_formats()
         #检查剪贴板格式（Check clipboard formats）
-        missing_clipboard_formats: list[str] = [_ for _ in REQUIRED_CLIPBOARD_FORMATS_PR if not _ in clipboard_formats]
+        missing_clipboard_formats: list[str] = [_ for _ in ClipboardUtils.REQUIRED_CLIPBOARD_FORMATS_PR if not _ in ClipboardUtils.clipboard_formats]
         if len(missing_clipboard_formats) > 0:
             print("剪贴板格式不符。请确保您在执行批量复制前已经复制了某个PR文本框中的一段文字。\nClipboard format mismatched. Please make sure you've copied some text in a PR textbox before you perform a bulk copy operation.")
             print("当前系统剪贴板窗口缺失以下格式：\nThe following formats are missing from the current system clipboard window:")
             # print(json.dumps(missing_clipboard_formats, ensure_ascii = False))
             for missing_clipboard_format in missing_clipboard_formats:
                 print(f"- {missing_clipboard_format}")
-            print("请打开Adobe Premiere Pro软件，在一个序列中创建一个文本框，输入一些文字之后复制该文本框中的文字，再运行本程序。\nPlease open Adobe Premiere Pro software, create a text box in a sequence, input some text into it, then copy the text and finally restart this program.\n")
+            print("请打开Adobe Premiere Pro软件，在一个序列中创建一个文本框，输入一些文字之后复制该文本框中的文字，再选择此选项。\nPlease open Adobe Premiere Pro software, create a text box in a sequence, input some text into it, then copy the text and finally select this option.\n")
             return 1
         #设置参数（Set parameters）
         step: int = 1 #步骤（Step）
@@ -3853,7 +3868,5 @@ def debug() -> None:
     pyperclip.copy(counter_table)
 
 if __name__ == "__main__":
-    clipboard_formats: dict[str, int] = get_clipboard_formats()
-    # print(json.dumps(clipboard_formats, indent = 4, ensure_ascii = False))
     main()
     # debug()
