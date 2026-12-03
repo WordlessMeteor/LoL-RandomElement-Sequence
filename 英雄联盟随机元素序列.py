@@ -1746,12 +1746,18 @@ class LoLRandomElementSequence:
         '''
         raise NotImplementedError("Method body not declared. Call this method in a sub-class instead.")
     
-    def copy_counter_PR(self, begIndex: int = 0, mode: str = "cherry", res: str = "1920x1080") -> None:
+    def copy_counter_PR(self, useEffectiveCount: bool = False, begIndex: int = 0, mode: str = "cherry", res: str = "1920x1080") -> None:
         '''
         将随机元素序列快照复制到剪贴板中。此时可在Premiere Pro软件的文本框中粘贴排版后的随机元素快照文本。<br>Copy a random element snapshot into clipboard. Now, users can paste the typeset random element snapshot text into the text box in Premiere Pro application.
         
         由于PR剪贴板的参数太过复杂，用户应当根据自身需求修改该函数的主体。可参考《属性锻造器时间序列处理》Jupyter笔记本。<br>Since parameters PR clipboard are way too complex, users should modify this function's body based on personal demands. Users may refer to "属性锻造器时间序列处理.ipynb".
         
+        :param useEffectiveCount: 是否统计实际有效的随机元素数量。默认为假。<br>Whether to count the actually effective random element count. False by default.
+        
+            相比供应的随机元素，实际有效的随机元素还包括转变后的随机元素。<br>Compared to the supplied random elements, the effective random elements additionally include those after transformation.
+            
+            如果只想要统计卡面上出现的随机元素数量，则应将此参数设置为假。<br>To only count the number of random elements visible on the card, this parameter should be set to False.
+        :type useEffectiveCount: bool
         :param mode: 游戏模式。决定要导出的随机元素字段。包含以下取值：<br>Game mode, which determines the random element fields to export. It supports the following values:
         
             - cherry: （☆）斗魂竞技场。<br>Arena.
@@ -1770,12 +1776,18 @@ class LoLRandomElementSequence:
         '''
         raise NotImplementedError("Method body not declared. Call this method in a sub-class instead.")
 
-    def export_counter(self, mode: str = "cherry") -> str:
+    def export_counter(self, useEffectiveCount: bool = False, mode: str = "cherry") -> str:
         '''
         将随机元素时间序列中的各个时刻的计数导出为一张表格。<br>Export the count at each point in the random element sequence into a table.
         
         这个表格曾计划用于通过CompsFromSpreadsheet插件导入Adobe After Effects软件中，从而批量创建计数器快照剪辑。但是，因为该插件不支持设置复杂的文本格式，所以目前没有用到这个方法。<br>This table had intended to be exported into Adobe After Effects software by CompsFromSpreadsheet plugin to create counter snapshot clips in batches. However, because this plugin doesn't support complex text format, currently this method isn't put to use.
         
+        :param useEffectiveCount: 是否统计实际有效的随机元素数量。默认为假。<br>Whether to count the actually effective random element count. False by default.
+        
+            相比供应的随机元素，实际有效的随机元素还包括转变后的随机元素。<br>Compared to the supplied random elements, the effective random elements additionally include those after transformation.
+            
+            如果只想要统计卡面上出现的随机元素数量，则应将此参数设置为假。<br>To only count the number of random elements visible on the card, this parameter should be set to False.
+        :type useEffectiveCount: bool
         :param mode: 游戏模式。决定要导出的随机元素字段。包含以下取值：<br>Game mode, which determines the random element fields to export. It supports the following values:
         
             - cherry: （☆）斗魂竞技场。<br>Arena.
@@ -2164,10 +2176,16 @@ class StatAnvilSequence(LoLRandomElementSequence):
             result += record + "\n"
         return result
     
-    def organize_anvil_data(self, index: int = -1) -> dict[str, dict[str, dict[str, Any]]]:
+    def organize_anvil_data(self, useEffectiveCount: bool = False, index: int = -1) -> dict[str, dict[str, dict[str, Any]]]:
         '''
         将某个属性锻造器快照进一步加工成一个另一个Python字典，以供`export_clip`方法使用。<br>Further process a stat anvil snapshot into another Python dictionary to be used by `export_clip` method.
         
+        :param useEffectiveCount: 是否统计实际有效的随机元素数量。默认为假。<br>Whether to count the actually effective random element count. False by default.
+        
+            相比供应的随机元素，实际有效的随机元素还包括转变后的随机元素。<br>Compared to the supplied random elements, the effective random elements additionally include those after transformation.
+            
+            如果只想要统计卡面上出现的随机元素数量，则应将此参数设置为假。<br>To only count the number of random elements visible on the card, this parameter should be set to False.
+        :type useEffectiveCount: bool
         :param index: 快照下标。取值范围是`[-self.snapshot_count, self.snapshot_count - 1]`内的整数。<br>The index of the snapshot. Should be within `[-self.snapshot_count, self.snapshot_count - 1]` range.
         
             如果未指定，则处理当前状态。<br>If it's not specified, this function will try to organize the current status by default.
@@ -2177,7 +2195,8 @@ class StatAnvilSequence(LoLRandomElementSequence):
             一级键是位阶。二级键是锻造器类型。三级键值对是锻造器相关字段。<br>Each Level-1 key is a tier. Each Level-2 key is an anvil type. Each Level-3 key-value pair is an anvil field.
         :rtype: dict[str, dict[str, dict[str, Any]]]
         '''
-        counter: dict[str, dict[str, dict[str, int | float]]] = self.sequence_supply[index]
+        sequence: list[dict[str, dict[str, dict[str, int | float]]]] = self.sequence_effective if useEffectiveCount else self.sequence_supply
+        counter: dict[str, dict[str, dict[str, int | float]]] = sequence[index]
         anvil_block: dict[str, dict[str, dict[str, Any]]] = {
             tier: {
                 anvilId: {
@@ -2190,10 +2209,16 @@ class StatAnvilSequence(LoLRandomElementSequence):
         }
         return anvil_block
     
-    def export_clip(self, index: int = -1, mode: str = "cherry", highlight_change: bool = True) -> tuple[str, list[str], list[int]]:
+    def export_clip(self, useEffectiveCount: bool = False, index: int = -1, mode: str = "cherry", highlight_change: bool = True) -> tuple[str, list[str], list[int]]:
         '''
         将属性锻造器时间序列中的各个时刻的计数导出为适用于Premiere Pro中的一个文本框剪辑的快照字符串。这个字符串包含所有属性锻造器类型和数量，并通过空格和制表位进行排版。<br>Export the count at each point in the stat anvil sequence into a snapshot string used in a textbox clip in Premiere Pro, which contains the type and the number of all stat anvil types and is inserted with spaces and tabs to beautify the output.
         
+        :param useEffectiveCount: 是否统计实际有效的随机元素数量。默认为假。<br>Whether to count the actually effective random element count. False by default.
+        
+            相比供应的随机元素，实际有效的随机元素还包括转变后的随机元素。<br>Compared to the supplied random elements, the effective random elements additionally include those after transformation.
+            
+            如果只想要统计卡面上出现的随机元素数量，则应将此参数设置为假。<br>To only count the number of random elements visible on the card, this parameter should be set to False.
+        :type useEffectiveCount: bool
         :param index: 快照下标。取值范围是`[-self.snapshot_count, self.snapshot_count - 1]`内的整数。<br>The index of the snapshot. Should be within `[-self.snapshot_count, self.snapshot_count - 1]` range.
         
             如果未指定，则默认导出最近一次选择。<br>If it's not specified, this function will try to export the latest selection by default.
@@ -2251,7 +2276,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
         title_line: str = "<b>              属性锻造器数量统计表"
         header_line: str = "\r位阶\t属性锻造器类别\t数量</b>"
         ##表格主体（Table body）
-        anvil_block: dict[str, dict[str, dict[str, Any]]] = self.organize_anvil_data(index = index)
+        anvil_block: dict[str, dict[str, dict[str, Any]]] = self.organize_anvil_data(useEffectiveCount = useEffectiveCount, index = index)
         ###白银阶（Silver）
         silver_block: str = "<normal>" #normal标签为自定义标签，表示不添加任何格式（"normal" tag is a custom tag, which means no format is added）
         silver_append_counter: int = 0
@@ -2395,7 +2420,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
         anvilTable = pFormat.sub("", anvilTable)
         return (anvilTable, formatArray, style_runLengthArray)
     
-    def copy_counter_PR(self, begIndex: int = 0, mode: str = "cherry", res: str = "1920x1080") -> None:
+    def copy_counter_PR(self, useEffectiveCount: bool = False, begIndex: int = 0, mode: str = "cherry", res: str = "1920x1080") -> None:
         #参数预处理（Parameter preprocessing）
         if res != "2560x1440":
             res = "1920x1080"
@@ -2431,7 +2456,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
         for i in range(begIndex, self.snapshot_count): #遍历序列节点（Traverse sequence nodes）
             phase: str = "initial" if i == 0 else self.selections[i - 1]["action"] #在提示语中显式标记初始状态（Explicitly mark the initial status in the prompt）
             #获取文本和格式信息（Get text and encoding）
-            anvilTable, formatArray, styleSheet_runLengthArray = self.export_clip(index = i, mode = mode)
+            anvilTable, formatArray, styleSheet_runLengthArray = self.export_clip(useEffectiveCount = useEffectiveCount, index = i, mode = mode)
             nFormats: int = len(formatArray)
             #分块复制（Block-wise copy）
             win32clipboard.OpenClipboard()
@@ -3143,7 +3168,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
             if quit:
                 break
     
-    def export_counter(self, mode: str = "cherry") -> str:
+    def export_counter(self, useEffectiveCount: bool = False, mode: str = "cherry") -> str:
         #准备表头相关常量（Prepare header related constants）
         if mode == "kiwi":
             anvilTypes_silver: list[str] = ["AH", "AD", "AP", "Hybrid2", "AM", "MR", "Hybrid3", "HP", "AS", "Hybrid1", "CSC", "LTH", "MRPF"]
@@ -3165,7 +3190,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
         #赋值（Assignment）
         for i in range(1, self.snapshot_count):
             selection: Selection = self.selections[i - 1]
-            counter2: dict[str, dict[str, dict[str, int | float]]] = self.sequence_supply[i]
+            counter2: dict[str, dict[str, dict[str, int | float]]] = self.sequence_effective[i] if useEffectiveCount else self.sequence_supply[i]
             action: str = selection["action"]
             counters["index"].append((i + 1) // 2) #要求选择界面数据必须符合实际顺序，即供应和选择相互交替（Requires the selection data must obey the practical order, namely supply and selection alternate with each other）
             counters["action"].append(action)
@@ -3229,6 +3254,7 @@ class SequenceCLI:
         self.locale_import: Locale = "zh_CN" #读取时间轴文本时使用的语言（The language used when reading timeline text）
         self.locale_export: Locale = "zh_CN" #导出时间轴文本时使用的语言（The language used when exporting timeline text）
         self.copyOnExport: bool = False #是否在导出时间轴文本或者计数器快照表格的同时将其复制到剪贴板（Whether to copy the timeline text or counter snapshot table to the clipboard while exporting it）
+        self.useEffectiveCount: bool = False #是否在统计随机元素的数量时，将卡面转变后的随机元素考虑在内（Whether to count the random elements after transformation when counting the number of random elements）
     
     def summarize_settings(self) -> None:
         '''
@@ -3245,6 +3271,10 @@ class SequenceCLI:
             print("程序将在输出时间轴文本和计数器快照表格的同时将其复制到剪贴板。\nThe program will copy the timeline text and counter snapshot table to clipboard while outputting them.")
         else:
             print("程序在打印时间轴文本和计数器快照表格时不会将其复制到剪贴板。\nThe program will print the timeline text and counter snapshot table but not copy them to the clipboard.")
+        if self.useEffectiveCount:
+            print("程序在统计随机元素的数量时还会将卡面上的选项转变后的结果考虑在内。\nThe program will count the transformation result of the option on the card when counting the number of random elements.")
+        else:
+            print("程序在统计随机元素的数量时只会统计卡面上直接出现的选项，而不会对选项转变后的结果进行计数。\nThe program will only count the options that directly appear on the card when counting the number of random elements, and won't count the transformation result of the option on the card.")
     
     def set_elementType(self) -> bool:
         '''
@@ -3384,11 +3414,27 @@ class SequenceCLI:
                 print("您的输入有误！请重新输入。\nERROR input! Please try again.")
         return finished
     
+    def set_useEffectiveCount(self) -> None:
+        '''
+        设置在统计随机元素的数量时，是否将卡面转变后的随机元素考虑在内。<br>Set whether to count the random elements after transformation when counting the number of random elements.
+        '''
+        if self.useEffectiveCount:
+            print("程序将在统计随机元素的数量时将卡面上的选项转变后的结果考虑在内。是否更改为只统计卡面上直接出现的选项？（输入任意非空字符串以更改策略，否则取消操作。）\nThe program will count the transformation result of the option on the card when counting the number of random elements. Do you want to change it so that the program will only count the options that directly appear on the card instead? (Submit any non-empty string to change it, or null to cancel the operation.)")
+        else:
+            print("程序将在统计随机元素的数量时只会统计卡面上直接出现的选项，而不会对选项转变后的结果进行计数。是否更改为将卡面上的选项转变后的结果考虑在内？（输入任意非空字符串以更改策略，否则取消操作。）\nThe program will only count the options that directly appear on the card when counting the number of random elements, and won't count the transformation result of the option on the card. Do you want to change it so that the program will count the transformation result of the option on the card instead? (Submit any non-empty string to change it, or null to cancel the operation.)")
+        confirm: bool = bool(input())
+        if confirm:
+            self.useEffectiveCount = not self.useEffectiveCount
+            if self.useEffectiveCount:
+                print("已更改为将卡面上的选项转变后的结果考虑在内。\nChanged to including transformation result of options on cards.")
+            else:
+                print("已更改为只统计卡面上直接出现的选项，而不对转变后的结果进行计数。\nChanged to counting only options that directly appear on cards and excluding transformation results.")
+    
     def settings_main(self) -> None:
         '''
         修改对象属性的入口。<br>Entrance to changing the object attributes.
         '''
-        print("请选择一项设置：\nPlease select an option:\n0\t返回上一层（Return to the last step）\n1\t切换随机元素类型（Switch random element type）\n2\t导出复制策略（Export-copy strategy）\n3\t名称识别策略（Name identification strategy）\n4\t名称导出策略（Name export strategy）\n%s5\t位阶导出策略（Tier export strategy）\n6\t输入语言（Input language）\n7\t输出语言（Output language）" %("" if self.useInternalName_export else "!"))
+        print("请选择一项设置：\nPlease select an option:\n0\t返回上一层（Return to the last step）\n1\t切换随机元素类型（Switch random element type）\n2\t导出复制策略（Export-copy strategy）\n3\t名称识别策略（Name identification strategy）\n4\t名称导出策略（Name export strategy）\n%s5\t位阶导出策略（Tier export strategy）\n6\t输入语言（Input language）\n7\t输出语言（Output language）\n8\t随机元素数量统计策略（Random element count strategy）" %("" if self.useInternalName_export else "!"))
         while True:
             option: str = input()
             if option == "":
@@ -3409,10 +3455,12 @@ class SequenceCLI:
                 self.set_locale("in")
             elif option[0] == "7":
                 self.set_locale("out")
+            elif option[0] == "8":
+                self.set_useEffectiveCount()
             else:
                 print("未找到设置项。请重新输入。\nSettings option not found. Please try again.")
                 continue
-            print("请选择一项设置：\nPlease select an option:\n0\t返回上一层（Return to the last step）\n1\t切换随机元素类型（Switch random element type）\n2\t导出复制策略（Export-copy strategy）\n3\t名称识别策略（Name identification strategy）\n4\t名称导出策略（Name export strategy）\n%s5\t位阶导出策略（Tier export strategy）\n6\t输入语言（Input language）\n7\t输出语言（Output language）" %("" if self.useInternalName_export else "!"))
+            print("请选择一项设置：\nPlease select an option:\n0\t返回上一层（Return to the last step）\n1\t切换随机元素类型（Switch random element type）\n2\t导出复制策略（Export-copy strategy）\n3\t名称识别策略（Name identification strategy）\n4\t名称导出策略（Name export strategy）\n%s5\t位阶导出策略（Tier export strategy）\n6\t输入语言（Input language）\n7\t输出语言（Output language）\n8\t随机元素数量统计策略（Random element count strategy）" %("" if self.useInternalName_export else "!"))
     
     def add_selection_linewise(self) -> None:
         '''
@@ -3591,7 +3639,7 @@ class SequenceCLI:
             return 1
         #设置参数（Set parameters）
         step: int = 1 #步骤（Step）
-        mode: str = "cherry" #属性锻造器的模式。决定呈现哪些属性锻造器的数量（The mode that stat anvils belong to, which determines the number of which types of stat anvils will be displayed）
+        mode: str = "cherry" #游戏模式。决定呈现哪些随机元素的数量（The mode that random elements belong to, which determines the number of which types of random elements will be displayed）
         begIndex: int = 0 #复制和导出的起始快照的下标（The index of the snapshot to begin to copy and export）
         res: str = "1920x1080" #视频分辨率，决定复制到Premiere Pro的文本框中的文本的字号和制表位排版（Video resolution, which determines the font size and typesetting regarding tabs of the text to be copied into a text box in Premiere Pro）
         while True:
@@ -3661,7 +3709,7 @@ class SequenceCLI:
             step += 1
         #逐时间点复制（Timewise copy）
         if step == 4:
-            self.sequence.copy_counter_PR(begIndex = begIndex, mode = mode, res = res)
+            self.sequence.copy_counter_PR(useEffectiveCount = self.useEffectiveCount, begIndex = begIndex, mode = mode, res = res)
         return 0
     
     def export_counter_table(self) -> str:
@@ -3691,7 +3739,7 @@ class SequenceCLI:
             else:
                 print("您的输入有误！请重新输入。\nERROR input! Please try again.")
         if ready:
-            result: str = self.sequence.export_counter(mode = mode)
+            result: str = self.sequence.export_counter(useEffectiveCount = self.useEffectiveCount, mode = mode)
         else:
             result = ""
         return result
