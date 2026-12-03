@@ -2257,20 +2257,24 @@ class StatAnvilSequence(LoLRandomElementSequence):
         #准备一些常量（Prepare some constants）
         if self.selection_count == 0 or index == 0: #如果是最初的快照，则没有做出任何选择（If the user chooses to export the initial snapshot, then no selection had been made yet）
             phase: str = "initial" #可初始化为任意值（Can be initialized as any value）
-            current_tier: str = ""
-            current_anvilType_selected: str = ""
-            anvilTypes_supplied: tuple[str, ...] = ("", "", "")
+            current_selection_tier: Optional[str] = ""
+            anvilTypes_selected: list[tuple[Optional[str], str]] = [("", "")] #第一个元素是选项位阶。第二个元素是属性锻造器类型（The first element is the option tier. The second element is the stat anvil type）
+            anvilTypes_supplied: tuple[tuple[Optional[str], str], ...] = (("", ""), ("", ""), ("", ""))
         else:
             selection_index: int = index if index < 0 else index - 1 #时间序列中包含原始快照，因此其长度比选择列表大1（The sequence contains the initial snapshot, so its length is greater than the selection list by 1）
             current_selection: Selection = self.selections[selection_index]
             phase = current_selection["action"]
-            current_tier = current_selection.get("tier", "Silver")
-            current_anvilType_selected = ""
+            current_selection_tier = current_selection.get("tier")
+            anvilTypes_selected: list[tuple[Optional[str], str]] = [] #两个随机碎片转变后的属性锻造器也视为被选择（Stat anvils transformed from Two Random Shards are also considered picked）
             for option in current_selection["selections"]:
                 if option.get("picked", False):
-                    current_anvilType_selected = option["id"]
+                    anvilTypes_selected.append((current_selection_tier or option.get("tier"), option["id"]))
+                    for leaf_path, leaf_option in OptionTreeUtils.leaf_traverse(option):
+                        leaf_tier: str = OptionTreeUtils.get_tier(option, leaf_path, current_selection_tier)
+                        anvilType_selected: tuple[Optional[str], str] = (leaf_tier, leaf_option["id"])
+                        anvilTypes_selected.append(anvilType_selected)
                     break #这要求最多只有一个属性锻造器被选择（This requires at most one stat anvil is selected）
-            anvilTypes_supplied = tuple(map(lambda x: x["id"], current_selection["selections"]))
+            anvilTypes_supplied = tuple(map(lambda x: (current_selection.get("tier") or x.get("tier"), x["id"]), current_selection["selections"])) #注意：这个列表的长度不一定是3（Note that the length of this list isn't necessarily 3）
         #构建文本（Construct the text and the run length array）
         ##标题和表头（Title and header）
         title_line: str = "<b>              属性锻造器数量统计表"
@@ -2291,7 +2295,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
                 if supplied_anvil_count == 0:
                     silver_header: str = ""
                 else:
-                    if current_tier == "Silver" and highlight_change and phase == "supply": #仅在弹出白银阶属性锻造器选择界面时，设置白银阶属性锻造器总数的格式（Only when a silver stat anvil selection screen pops up, set the default format of the total number of silver stat anvils）
+                    if current_selection_tier == "Silver" and highlight_change and phase == "supply": #仅在弹出白银阶属性锻造器选择界面时，设置白银阶属性锻造器总数的格式（Only when a silver stat anvil selection screen pops up, set the default format of the total number of silver stat anvils）
                         if supplied_anvil_count == 1:
                             silver_header = "</normal><green>" + f"({supplied_anvil_count})" + "</green><normal>" #<green> = <font color=#00ff00>
                         else:
@@ -2305,12 +2309,12 @@ class StatAnvilSequence(LoLRandomElementSequence):
                 select_ratio_str: str = ""
             else:
                 ##已选锻造器数量（Number of selected anvils）
-                if current_tier == "Silver" and anvilType == current_anvilType_selected and highlight_change and phase == "select":
+                if ("Silver", anvilType) in anvilTypes_selected and highlight_change and phase == "select":
                     select_count_str: str = "</normal><green>" + str(anvilData["select_count"]) + "</green><normal>"
                 else:
                     select_count_str = str(anvilData["select_count"])
                 ##提供锻造器数量（Number of supplied anvils）
-                if current_tier == "Silver" and anvilType in anvilTypes_supplied and highlight_change and phase == "supply":
+                if ("Silver", anvilType) in anvilTypes_supplied and highlight_change and phase == "supply":
                     supply_count_str: str = "</normal><green>" + str(anvilData["supply_count"]) + "</green><normal>"
                 else:
                     supply_count_str = str(anvilData["supply_count"])
@@ -2333,7 +2337,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
                 if supplied_anvil_count == 0:
                     gold_header: str = ""
                 else:
-                    if current_tier == "Gold" and highlight_change and phase == "supply": #仅在弹出黄金阶属性锻造器选择界面时，设置黄金阶属性锻造器总数的格式（Only when a gold stat anvil selection screen pops up, set the default format of the total number of gold stat anvils）
+                    if current_selection_tier == "Gold" and highlight_change and phase == "supply": #仅在弹出黄金阶属性锻造器选择界面时，设置黄金阶属性锻造器总数的格式（Only when a gold stat anvil selection screen pops up, set the default format of the total number of gold stat anvils）
                         if supplied_anvil_count == 1:
                             gold_header = "</yellow><green>" + f"({supplied_anvil_count})" + "</green><yellow>"
                         else:
@@ -2347,12 +2351,12 @@ class StatAnvilSequence(LoLRandomElementSequence):
                 select_ratio_str: str = ""
             else:
                 #已选锻造器数量（Number of selected anvils）
-                if current_tier == "Gold" and anvilType == current_anvilType_selected and highlight_change and phase == "select":
+                if ("Gold", anvilType) in anvilTypes_selected and highlight_change and phase == "select":
                     select_count_str: str = "</yellow><green>" + str(anvilData["select_count"]) + "</green><yellow>"
                 else:
                     select_count_str = str(anvilData["select_count"])
                 #提供锻造器数量（Number of supplied anvils）
-                if current_tier == "Gold" and anvilType in anvilTypes_supplied and highlight_change and phase == "supply":
+                if ("Gold", anvilType) in anvilTypes_supplied and highlight_change and phase == "supply":
                     supply_count_str: str = "</yellow><green>" + str(anvilData["supply_count"]) + "</green><yellow>"
                 else:
                     supply_count_str = str(anvilData["supply_count"])
@@ -2375,7 +2379,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
                 if supplied_anvil_count == 0:
                     prismatic_header: str = ""
                 else:
-                    if current_tier == "Prismatic" and highlight_change and phase == "supply": #仅在弹出棱彩阶属性锻造器选择界面时，设置棱彩阶属性锻造器总数的格式（Only when a prismatic stat anvil selection screen pops up, set the default format of the total number of prismatic stat anvils）
+                    if current_selection_tier == "Prismatic" and highlight_change and phase == "supply": #仅在弹出棱彩阶属性锻造器选择界面时，设置棱彩阶属性锻造器总数的格式（Only when a prismatic stat anvil selection screen pops up, set the default format of the total number of prismatic stat anvils）
                         if supplied_anvil_count == 1:
                             prismatic_header = "</purple><green>" + f"({supplied_anvil_count})" + "</green><purple>"
                         else:
@@ -2389,12 +2393,12 @@ class StatAnvilSequence(LoLRandomElementSequence):
                 select_ratio_str: str = ""
             else:
                 #已选锻造器数量（Number of selected anvils）
-                if current_tier == "Prismatic" and anvilType == current_anvilType_selected and highlight_change and phase == "select":
+                if ("Prismatic", anvilType) in anvilTypes_selected and highlight_change and phase == "select":
                     select_count_str: str = "</purple><green>" + str(anvilData["select_count"]) + "</green><purple>"
                 else:
                     select_count_str = str(anvilData["select_count"])
                 #提供锻造器数量（Number of supplied anvils）
-                if current_tier == "Prismatic" and anvilType in anvilTypes_supplied and highlight_change and phase == "supply":
+                if ("Prismatic", anvilType) in anvilTypes_supplied and highlight_change and phase == "supply":
                     supply_count_str: str = "</purple><green>" + str(anvilData["supply_count"]) + "</green><purple>"
                 else:
                     supply_count_str = str(anvilData["supply_count"])
