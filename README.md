@@ -52,8 +52,89 @@ Sequence operation
 ## User Manual
 The program provides very detailed hints to help users understand how to use its features. Some additional notes are listed below.
 ### 1/2/1: Timeline text
+The timeline text of a selection screen may be composed of <ins>index</ins>, <ins>source</ins>, <ins>tier</ins>, <ins>reroll symbol</ins> and <ins>option text</ins>, corresponding to `Selection` type in [Random Element Sequence Program](英雄联盟随机元素序列.py).
+- Index represents the position of the selection screen within a match.
+    - Note: Only "supply" action increments index. "Reroll" and "select" action don't increment it.
+- Source represents which event triggers the selection screen.
+    - If a selection screen is automatically supplied by the default gameplay system with time going by, then source isn't marked. Such selection screens include the augment selection screens provided at fixed rounds in Arena and at fixed levels in ARAM: Mayhem.
+    - Source must be exactly matched to a string in [League of Legends stringtable](https://explore.communitydragon.org/lol/pbe/game/en_us/data/menu/en_us/lol.stringtable.json).
+- Selection screen tier represents the quality of a selection screen. It may be one of the fixed values: "<ins>Silver</ins>", "<ins>Gold</ins>" and "<ins>Prismatic</ins>".
+    - The new tier, aka. "Sheenglow", introduced in Arena V5 is usually omitted. By design, Sheenglow means provided by Guest of Honor.
+- Selection screen reroll symbol represents whether the selection screen is obtained by consuming a reroll of the selection screen **with the same index**. It's consistently displayed as "<ins>(↻)</ins>".
+- Option text may be composed of <ins>tier</ins>, <ins>name</ins>, <ins>value</ins>, <ins>reroll symbol</ins>, <ins>picked symbol</ins>, <ins>transmutation</ins> and <ins>mutation</ins>, corresponding to `Option` type in [Random Element Sequence Program](英雄联盟随机元素序列.py).
+    - Options are concatenated by the separator <ins>comma</ins> ("<ins>,</ins>").
+    - Refer to the selection screen tier for the fixed values of an option tier.
+    - Value represents the value of an option. It's only seen in stat anvils.
+    - Option reroll symbol represents whether an option is obtained by consuming a reroll of the option **with the same index of the selection screen**. Its fixed value is identical to the selection screen reroll symbol.
+    - Picked symbol represents whether an option is selected. It's consistently displayed as "<ins>(√)</ins>".
+    - Transmutation represents the random elements that an option transforms into - as a **one-time** event - upon being selected.
+    - Mutation represents the **history** of all the random elements that an option has transformed into **over the course of the game** following its selection.
 
-### 3/2: Counter snapshot -> PR clipboard
+Next, I'll further illustrate how to write each part using several examples.
+1. [Supply action and index, source and tier of a selection screen] "(4) (Stat Bonus) (Prismatic) Magic Penetration Shard, Heal & Shield Power Shard, Fortune Shard" ([10.0 Fortunate Cat! Level-1 Fortune Shard + Gamba Anvil! Wish Everybody Great Luck with Triple Fortune Shard!](https://youtu.be/FtJ0JI4NsHg?si=Tie6u0-nV1a5iosa&t=16203)):
+    - "(4)" is the <ins>index text</ins>. "4" is the <ins>index</ins>.
+        - *Currently* index is **not** required.
+        - Index won't be saved into selection data. Once passed, it's lost. *Later I'll consider standardize its use according the definition of index previously mentioned.*
+    - "(Stat Bonus)" is the <ins>source text</ins>. "Stat Bonus" is the <ins>source</ins>. It's an item.
+    - "(Prismatic)" is the <ins>selection screen tier text</ins>. "Prismatic" is the <ins>selection screen tier</ins>.
+        - Only the following two kinds of selection screens are allowed to not have a tier.
+            - A selection screen provided by Guest of Honor. For example:
+                - The fixed augment selection screen at Round 8 in Arena V5.
+                - An augment selection screen provided by GoH Ambessa, Yone or Vayne.
+            - An augment selection screen influenced by the effect of GoH Shaco's Absolute Chaos.
+        - "Magic Penetration Shard, Heal & Shield Power Shard, Fortune Shard" is the <ins>option text</ins>.
+        - Because this selection behavior has neither a reroll symbol nor a picked symbol, it can be infered that the action is "<ins>supply</ins>".
+2. [Reroll action V1] "(2) (Prismatic) (↻) Mystic Punch, Feel the Burn, Infernal Conduit" ([A Recall to the Antique URF Master Yi Thanks to CHERRY](https://youtu.be/wcU_wkSlVNA?si=JVoqmrHBLD98ND6Q&t=643)):
+    - This selection screen is automatically granted by the system and doesn't have a certain source.
+    - "(↻)" is the <ins>reroll symbol</ins>, which indicates that the action of this selection behavior is "<ins>reroll</ins>".
+        - When the reroll symbol is put in front of options, it means the whole selection screen is rerolled.
+3. [Reroll action V2] "(1) (Prismatic) Heal & Shield Power Shard, Move Speed Shard (↻), Heal and Size Shard" ([不死斩剑圣 Stream Recording - 7 PM, 19/03/2026](https://www.bilibili.com/video/BV12yAVz6Eu4/?p=9&t=1383)):
+    - "(↻)" is the reroll symbol, which indicates that the action of this selection behavior is "reroll".
+        - When the reroll symbol follows an option, it means only an option is rerolled.
+            - According to the type of the consumed reroll, this version can be further divided into two minor versions:
+                - Global reroll. Applies to Arena V1 to V3.
+                - Selection screen-independent reroll. Applies to Arena V4, Arena V5 and ARAM: Mayhem.
+    - You might notice that stat anvils can be rerolled. Actually, when stat anvil was initially introduced in Arena V3, reroll was enabled then. Check the following two examples:
+        - [9 Augments + Full Prismatic! Can Yi Make A Way Out Despite Mortality? Witness Rags to Rings!](https://www.bilibili.com/video/BV1rfwCzUEXJ/?p=4&t=2342)
+        - [An Antique Game: Guaranteed Fortune Shard + Double Shardholder + Full Items](https://youtu.be/06Ww6QfQweI?si=DHJipdcfyoPXLZPw&t=6324)
+    - To tell you another secret: Fortune Shard may appear in both of the first two selection screens of prismatic stat anvils.
+        - [不死斩剑圣 Stream Recording - 7 PM, 14/03/2026](https://www.bilibili.com/video/BV1jnwtz8EaG/?p=5&t=1271)
+4. [Select action] "(7) (Prismatic Item) Repear's Toll (√), Cloak of the Starry Night, Shield of the Molten Stone" ([A Desperate Gambler Yi Achieves the Ultimate Turnaround!](https://youtu.be/dNqI2ECSO2I?si=ZNDtNVGup4oO3xJS&t=9548)):
+    - "(Prismatic Item)" is the source text. "Prismatic Item" is the source. It's an item.
+    - **Tier is always omitted for item anvils.**
+    - "(√)" is the <ins>picked symbol</ins>, which indicates that the action of this selection behavior is "<ins>select</ins>".
+5. [Option name and value] "(11) (Stats on Stats on Stats!) (Silver) Swiftness Shard (11/10), Two Random Shards (1.7) (√) -> (Might Shard (1.7 × 1.5) + Lethality Shard (1.7 × 1.5)), Unbreakable Shard (11/10)" ([Steal Stats on Stats on Stats by Symbiotic Mutation! 2.7k damage of Aatrox! Destined One-Shot!](https://youtu.be/FDFwFKEuNf0?si=gBLqVVPxLVcTDkBV&t=10087)):
+    - "(Stats on Stats on Stats!)" is the source text. "Stats on Stats on Stats!" is the source. It's an augment.
+    - None of the three options have a unique tier. They use the selection screen tier.
+    - "Swiftness Shard", "Two Random Shards" and "Unbreakable Shard" is the option's <ins>name</ins>.
+    - "(1.1)", "(1.7)" and "(6.8/4.5)" are <ins>value text</ins> instances. The calculation results of "11/10", "1.7" and "11/10" are <ins>value</ins> instances.
+        - The value text can be either a number or an expression.
+            - Operators in an expression don't have to strictly follow the syntax of the programming language.
+                - Braces ("{" and "}") and brackets ("[" and "]") are allowed to take the place of parentheses.
+                - Multiply sign ("×") is allowed to take the place of Asterisk ("*").
+                - Divide sign ("÷") is allowed to take the place of Slash ("/").
+6. [Option tier] "(5) Gold - Oathsworn, Gold - Vulnerability (√), Prismatic - Stuck in Here with Me" ([1k AD Katarina Tearing the Game with Slow and Steady and Vulnerability! 138 Shardholder! Absolute Stat of the New Arena!](https://youtu.be/04IR9eioFqM?si=fjnGgFzTjdNLWv0H&t=19289)):
+    - This selection screen doesn't have a tier. Each option has its own <ins>option tier</ins>: "Gold - " and "Prismatic - " are <ins>option tier text</ins> instances. "Gold" and "Prismatic" are <ins>option tier</ins> instances.
+7. [Transmutation] "(3) (Prismatic) Clown College, Transmute: Chaos (√) -> (Prismatic - Dual Wield + Gold - Lightning Strike), Back to Basics" ([Dual Wield + Lightning Strike from Transmute: Chaos! Blood of Wuju! 10AS Guaranteed!](https://youtu.be/i1bmdRqvA24?si=DnWq2-371MLmdWXv&t=6521)):
+    - "Clown College", "Transmute: Chaos (√)" and "Back to Basics" are <ins>raw option text</ins> instances.
+    - "-> (Prismatic - Dual Wield + Gold - Lightning Strike)" is the <ins>transmutation text</ins>.
+        - Transmutation text is composed of <ins>individual option text</ins> and <ins>relation symbols</ins>.
+            - All relation symbols are as follows:
+                - Right arrow ("->") marks appearance of a new option level.
+                - Left parenthesis ["("] marks the start of an option level.
+                - Right parenthesis [")"] marks the end of an option level.
+                - Plus sign ("+") works as the separator between options within the same transmutation level.
+            - Individual option text has all features of an option text **except <ins>transmutation</ins> and <ins>mutation</ins>**. In this example, the individual option text is "Prismatic - Dual Wield" and "Gold - Lightning Strike".
+        - If a transmuted individual option doesn't have a tier, then it uses its parent option's. This rule can be used iteratively.
+8. [Multiple transmutation] "(4) (Silver) Fallen Aegis, Leg Day, Transmute: Gold (√) -> (Gold - Transmute: Prismatic -> (Prismatic - Transmute: Chaos -> (Prismatic - Mad Scientist + Silver - Tormentor)))" ([7.5k Damage of Prowler's Claw! The Primal One-Shotting Aatrox! A Single Silver Augment Makes It Double!](https://www.bilibili.com/video/BV1p7nSz2Ez8/?p=3&t=417)):
+    - Transmutation can **nest**.
+9. [Mutation] "(1) (Gold) Bread and Butter, Symbiotic Mutation => Gold - Deathtouch (1) => Gold - Deathtouch (2) => Gold - Deathtouch (3) => Gold - Deathtouch (4) => Gold - Deathtouch (5) => Silver - Fire Sale (6) => Silver - Fire Sale (7) => Silver - Fire Sale (8) => Silver - Fire Sale (9) => Silver - Fire Sale (10) => Silver - Fire Sale (11) => Silver - Castle (12) => Silver - Fire Sale (13), Vegenance" ([150k Gold! 18k per Round! 42-Anvil Master Yi with Full Items! Fire Sale + Symbiotic Mutation!](https://youtu.be/HDDoZrzQ1T8?si=Qoif3R1cV71Rl1S5&t=360)):
+    - Mutation text is composed of <ins>mutated option text</ins> and the <ins>mutation symbol</ins>.
+    - "=>" is the <ins>mutation symbol</ins>.
+    - Mutated option text has tier, name and <ins>mutation time</ins> information. In this example, mutated option text instances are "Gold - Deathtouch (1)", "Gold - Deathtouch (2)", "Gold - Deathtouch (3)", "Gold - Deathtouch (4)", "Gold - Deathtouch (5)", "Silver - Fire Sale (6)", "Silver - Fire Sale (7)", "Silver - Fire Sale (8)", "Silver - Fire Sale (9)", "Silver - Fire Sale (10)", "Silver - Fire Sale (11)", "Silver - Castle (12)" and "Silver - Fire Sale (13)".
+        - Mutation time can be either a <ins>round number</ins> in Arena or the <ins>game time</ins> (after all, what if Symbiotic Mutation and Parasitic Mutation are introduced into ARAM: Mayhem?).
+
+### 3/3: Counter snapshot -> PR clipboard
 1. Following this example, enter stat anvil sequence data and save it into a text file or a json file.
     - Timeline text: [Stat Anvil Sequence - Malphite.txt](example/v2/StatAnvilSequence-Malphite-en_US.txt)
     - Selection data: [Stat Anvil Sequence - Malphite.json](example/v2/StatAnvilSequence-Malphite.json)

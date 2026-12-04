@@ -581,7 +581,8 @@ class TimelineParser:
     TRANSFORM_SYMBOL_ZH: str = "→" #在属性锻造器中仅用于两个随机碎片（In stat anvils, it's only used for Two Random Shards）
     TRANSFORM_SYMBOL_EN: str = "->"
     AND_SYMBOL: str = r"\+"
-    MUTATE_SYMBOL: str = "⇒"
+    MUTATE_SYMBOL_ZH: str = "⇒"
+    MUTATE_SYMBOL_EN: str = "=>"
     
     def __init__(self, dType: str, locale: Locale = "zh_CN", useInternalName: bool = False, anvil_version: int = 2) -> None:
         '''
@@ -892,7 +893,7 @@ class TimelineParser:
             groups_option: dict[str, Any] = matchObj.groupdict()
             rarity: Optional[str] = groups_option["tier"] #选项的独特位阶。如果是None，则沿用选择界面的位阶（The unique tier of the option. If it's None, then the tier of the selection screen will be used）
             name: str = groups_option["name"] #选项的本地化名称（The option's localized name）
-            value: float = groups_option.get("value") or 0 #未识别到选项的取值时，则使用or右边的值（When the value of an option isn't identified, the value to the right of "or" is used）
+            value: float = float(groups_option.get("value") or 0) #未识别到选项的取值时，则使用or右边的值（When the value of an option isn't identified, the value to the right of "or" is used）
             picked: bool = groups_option.get("picked") is not None #选项是否被选择（Whether the option is picked）
             isValidTier: bool = rarity is None or self.isValidElementTier(rarity, valid_tiers)
             isValidName: bool = self.isValidElementName(name, valid_names)
@@ -940,7 +941,7 @@ class TimelineParser:
             下面列举选项文本中可能涉及的符号及其含义。<br>Symbols that may be involved in the option text are listed below, together with their meanings.
             - "↻": 重随（Reroll）
             - "→" | "->": 质变（Transmutation）
-            - "⇒": 突变（Mutation）
+            - "⇒" | "=>": 突变（Mutation）
             - "（" | "(": 下一层的开始（Beginning of the next level）
             - "）" | ")": 当前层的结束（End of the current level）
             
@@ -985,7 +986,7 @@ class TimelineParser:
         :rtype: tuple[int, Optional[Option], dict[str, tuple[int, ...]]]
         '''
         #参数预处理（Parameter preprocessing）
-        option_text = option_text.lower().strip().replace("->", "→") #将占用两个字符的英文质变符号替换为一个字符，以简化后续讨论（Replace the transmutation symbol that takes up two characters with one character to simplify subsequent discussion）
+        option_text = option_text.lower().strip().replace("->", "→").replace("=>", "⇒") #将占用两个字符的英文质变符号和突变符号替换为一个字符，以简化后续讨论（Replace the transmutation symbol and the mutation symbol that take up two characters with one character to simplify subsequent discussion）
         #定义一些正则表达式，用于区分作为正文的一部分的括号和作为关系符号的括号（Define some regular expressions to distinguish parentheses as a part of the content from those as relation symbols）
         pNumberZH: re.Pattern[str] = re.compile(rf"（\s*{self._sNumber}\s*）")
         pNumberEN: re.Pattern[str] = re.compile(rf"\(\s*{self._sNumber}\s*\)")
@@ -1068,7 +1069,10 @@ class TimelineParser:
                 option_stack.append(option)
                 tier_stack.append(option.get("tier") or tier_stack[-1])
         if len(option_stack) == 1: #在选项文本合法的情况下，最后选项栈中一定有且仅有一个选项结点。它就是根结点（If the option text is legal, the option stack will contain exactly one option node - the root node）
-            if self.isValidOptionTiers(option_stack[0]):
+            test_option: Option = option_stack[0].copy() #虽然有些值并没有被深度复制，但是这里只是修改位阶字段，所以不会影响到原始选项（Although some values aren't deeply copied, here only the tier field is changed, so it won't influence the original option）
+            if tier is not None: #这个条件从程序设计的逻辑上讲应该是恒成立的（This condition should always hold in terms of the programming logic）
+                test_option["tier"] = tier
+            if self.isValidOptionTiers(test_option):
                 return (0, option_stack[0], error_struct)
             else:
                 error_struct["INVALID_TIER_TREE"] = error_location
