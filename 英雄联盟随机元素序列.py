@@ -540,10 +540,24 @@ class OptionTreeUtils:
                 node_tmp: Option = queue.popleft()
                 queue.extend(node_tmp.get("derivation", []))
         return height
-    
 
 Locale = Literal["en_US", "zh_CN"] #定义语言文化代码的枚举类型（Define the enumeration type of locale）
 Stringtable = dict[str, dict[Locale, str]] #定义字符串常量池类型（Define the stringtable type）
+
+def aEval(s: str) -> float:
+    '''
+    返回一个算术表达式的值。<br>Return the value of an arithmetic expression.
+    
+    :param s: 算术表达式。<br>An arithmetic expression.
+    
+        这个算术表达式可以不必严格符合Python语法。用户可以照常使用花括号、中括号、乘号和除号等字符。<br>This expression doesn't have to comply with Python syntax. Curly brackets, braces, multiply sign and divide sign are allowed.
+        
+        但是，用户必须使用“mod”而不是百分号来执行取模运算。<br>However, users must use "mod" instead of the percent sign to perform a modulo operation.
+    :type s: str
+    :return: 算术表达式的值。<br>The value of the arithmetic expression.
+    '''
+    expr: str = s.replace("{", "(").replace("}", ")").replace("[", "(").replace("]", ")").replace("×", "*").replace("÷", "/").replace("%", " * 0.01").replace("mod", "%")
+    return eval(expr)
 
 class TimelineParser:
     #准备正则表达式，作为常量类属性（Prepare regular expressions as constant class attributes）
@@ -551,6 +565,7 @@ class TimelineParser:
     _sFloat: str = r"-?\d*\.\d+"
     _sInteger: str = r"-?\d+"
     _sNumber: str = f"(?:(?:{_sFloat})|(?:{_sInteger}))"
+    _sExpression: str = rf"(?:\s*(?:{_sNumber}|[+\-*/%×÷\[\]{{}}]|mod)\s*)+" #因为表达式的圆括号会和取值两边的圆括号冲突，所以表达式里不能带有圆括号。也就是说，用户如果想要表达圆括号的语义，需要输入方括号或者花括号（Because parentheses in an expression conflicts with the parentheses enclosing the value, the expression can't have parentheses in it. So, if the user wants to express the meaning of a parenthesis, use braces or curly brackets instead）
     NAME_CHAR_MIDDLE_ZH: str = r"[^（）]" #既然括号是用于分隔语境的，那么这种情况下括号可被视为一个元字符。这要求名称中不出现元字符。这是十分合理的（Since the Chinese parentheses are used to separate context - capture groups, in this case they can be considered as metacharacters. This requires metacharacters not to appear in a name, which is very reasonable）
     NAME_CHAR_SIDE_ZH: str = r"[^（） ]" #因为空格作为分隔符，所以规定名称不能以空格作为首尾字符（Since spaces are used as delimiters, names aren't permitted to begin or end with a space）
     NAME_CHAR_ZH: str = f"(?:(?:{NAME_CHAR_SIDE_ZH}{NAME_CHAR_MIDDLE_ZH}*{NAME_CHAR_SIDE_ZH})|{NAME_CHAR_SIDE_ZH})" #在识别单个字符时，该字符不能是空格；在识别多个字符时，两边的字符不能是空格；将识别多个字符的正则表达式写在前面（When a single character is identified, it can't be a space; when multiple characters are identified, neither of side characters can be spaces; put the regular expression that identifies multiple characters in the front）
@@ -568,10 +583,10 @@ class TimelineParser:
     PICKED_SYMBOL_EN: str = r"\(√\)"
     HYPHEN_ZH: str = "—"
     HYPHEN_EN: str = "-"
-    OPTION_ZH: str = rf"(?:{TIER_ZH}{HYPHEN_ZH})?{NAME_CHAR_ZH}\s*(?:（{_sNumber}）)?\s*(?:{PICKED_SYMBOL_ZH})?" #初步识别整个锻造器的部分（First, identify the whole anvil part）
-    OPTION_EN: str = rf"(?:{TIER_EN}{HYPHEN_EN})?{NAME_CHAR_EN}\s*(?:（{_sNumber}）)?\s*(?:{PICKED_SYMBOL_EN})?"
-    OPTION_LABEL_ZH: str = rf"(?:(?P<tier>{TIER_ZH}){HYPHEN_ZH})?(?P<name>{NAME_CHAR_ZH})\s*(?:（(?P<value>{_sNumber})）)?\s*(?P<picked>{PICKED_SYMBOL_ZH})?" #初步识别整个锻造器的部分（First, identify the whole anvil part）
-    OPTION_LABEL_EN: str = rf"(?:(?P<tier>{TIER_EN}){HYPHEN_EN})?(?P<name>{NAME_CHAR_EN})\s*(?:\((?P<value>{_sNumber})\))?\s*(?P<picked>{PICKED_SYMBOL_EN})?"
+    OPTION_ZH: str = rf"(?:{TIER_ZH}{HYPHEN_ZH})?{NAME_CHAR_ZH}\s*(?:（{_sExpression}）)?\s*(?:{PICKED_SYMBOL_ZH})?" #初步识别整个锻造器的部分（First, identify the whole anvil part）
+    OPTION_EN: str = rf"(?:{TIER_EN}{HYPHEN_EN})?{NAME_CHAR_EN}\s*(?:（{_sExpression}）)?\s*(?:{PICKED_SYMBOL_EN})?"
+    OPTION_LABEL_ZH: str = rf"(?:(?P<tier>{TIER_ZH}){HYPHEN_ZH})?(?P<name>{NAME_CHAR_ZH})\s*(?:（(?P<value>{_sExpression})）)?\s*(?P<picked>{PICKED_SYMBOL_ZH})?" #初步识别整个锻造器的部分（First, identify the whole anvil part）
+    OPTION_LABEL_EN: str = rf"(?:(?P<tier>{TIER_EN}){HYPHEN_EN})?(?P<name>{NAME_CHAR_EN})\s*(?:\((?P<value>{_sExpression})\))?\s*(?P<picked>{PICKED_SYMBOL_EN})?"
     pOptionZH: re.Pattern[str] = re.compile(OPTION_LABEL_ZH)
     pOptionEN: re.Pattern[str] = re.compile(OPTION_LABEL_EN)
     ##选项分隔（Option delimiter）
@@ -583,6 +598,8 @@ class TimelineParser:
     AND_SYMBOL: str = r"\+"
     MUTATE_SYMBOL_ZH: str = "⇒"
     MUTATE_SYMBOL_EN: str = "=>"
+    ##取值表达式计算结果小数位数（The number of decimal places of the calculation result of a value expression）
+    DECIMAL_PLACE_COUNT: int = 6
     
     def __init__(self, dType: str, locale: Locale = "zh_CN", useInternalName: bool = False, anvil_version: int = 2) -> None:
         '''
@@ -893,7 +910,15 @@ class TimelineParser:
             groups_option: dict[str, Any] = matchObj.groupdict()
             rarity: Optional[str] = groups_option["tier"] #选项的独特位阶。如果是None，则沿用选择界面的位阶（The unique tier of the option. If it's None, then the tier of the selection screen will be used）
             name: str = groups_option["name"] #选项的本地化名称（The option's localized name）
-            value: float = float(groups_option.get("value") or 0) #未识别到选项的取值时，则使用or右边的值（When the value of an option isn't identified, the value to the right of "or" is used）
+            expr: Optional[str] = groups_option.get("value")
+            if expr is None:
+                value: float = 0 #选项取值（Option value）
+            else:
+                try:
+                    value = round(aEval(expr), self.DECIMAL_PLACE_COUNT) #避免输出一些较长的浮点数（Avoid outputting some float that appears to be long）
+                except:
+                    error_struct["INVALID_VALUE_EXPRESSION"] = error_location
+                    return (2, None, error_struct)
             picked: bool = groups_option.get("picked") is not None #选项是否被选择（Whether the option is picked）
             isValidTier: bool = rarity is None or self.isValidElementTier(rarity, valid_tiers)
             isValidName: bool = self.isValidElementName(name, valid_names)
@@ -988,8 +1013,8 @@ class TimelineParser:
         #参数预处理（Parameter preprocessing）
         option_text = option_text.lower().strip().replace("->", "→").replace("=>", "⇒") #将占用两个字符的英文质变符号和突变符号替换为一个字符，以简化后续讨论（Replace the transmutation symbol and the mutation symbol that take up two characters with one character to simplify subsequent discussion）
         #定义一些正则表达式，用于区分作为正文的一部分的括号和作为关系符号的括号（Define some regular expressions to distinguish parentheses as a part of the content from those as relation symbols）
-        pNumberZH: re.Pattern[str] = re.compile(rf"（\s*{self._sNumber}\s*）")
-        pNumberEN: re.Pattern[str] = re.compile(rf"\(\s*{self._sNumber}\s*\)")
+        pNumberZH: re.Pattern[str] = re.compile(rf"（\s*{self._sExpression}\s*）")
+        pNumberEN: re.Pattern[str] = re.compile(rf"\(\s*{self._sExpression}\s*\)")
         pNumber: re.Pattern[str] = pNumberZH if self.locale == "zh_CN" else pNumberEN
         pPickedSymbolZH: re.Pattern[str] = re.compile(self.PICKED_SYMBOL_ZH)
         pPickedSymbolEN: re.Pattern[str] = re.compile(self.PICKED_SYMBOL_EN)
@@ -2156,6 +2181,8 @@ class StatAnvilSequence(LoLRandomElementSequence):
                         print("选项位阶不正确。\nIncorrect option tier.")
                     elif errorCode == "INVALID_NAME":
                         print("选项名称不存在。\nOption name not found.")
+                    elif errorCode == "INVALID_VALUE_EXPRESSION":
+                        print("取值表达式错误。\nInvalid value expression.")
                     elif errorCode == "OPTION_NOT_MATCHED":
                         print("未识别到选项。请检查语法。\nOption not identified. Please check the syntax.")
                     #来自加载选项树方法（From `parse_option_tree` method）

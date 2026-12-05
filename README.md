@@ -110,7 +110,7 @@ Next, I'll further illustrate how to write each part using several examples.
     - "(1.1)", "(1.7)" and "(6.8/4.5)" are <ins>value text</ins> instances. The calculation results of "11/10", "1.7" and "11/10" are <ins>value</ins> instances.
         - The value text can be either a number or an expression.
             - Operators in an expression don't have to strictly follow the syntax of the programming language.
-                - Braces ("{" and "}") and brackets ("[" and "]") are allowed to take the place of parentheses.
+                - Braces ("{" and "}") and brackets ("[" and "]") are **forced** to take the place of parentheses.
                 - Multiply sign ("×") is allowed to take the place of Asterisk ("*").
                 - Divide sign ("÷") is allowed to take the place of Slash ("/").
 6. [Option tier] "(5) Gold - Oathsworn, Gold - Vulnerability (√), Prismatic - Stuck in Here with Me" ([1k AD Katarina Tearing the Game with Slow and Steady and Vulnerability! 138 Shardholder! Absolute Stat of the New Arena!](https://youtu.be/04IR9eioFqM?si=fjnGgFzTjdNLWv0H&t=19289)):
