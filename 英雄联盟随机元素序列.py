@@ -6,6 +6,8 @@ from pywintypes import HANDLEType
 #第一部分：PR剪贴板仿真模拟（Part 1: PR clipboard simulation）
 class ClipboardUtils:
     '''
+    剪贴板方法集。专门处理系统剪贴板。<br>Clipboard method set. Specially designed for handling the system clipboard.
+    
     该类没有任何实例属性。该类只收集一些方法。所有方法都是类方法，可直接引用该类调用。<br>This class doesn't have any instance attributes. The class serves merely as a collection of methods. All of these methods are class methods and can be invoked by referencing the class directly.
     '''
     STANDARD_FORMATS: dict[int, str] = {
@@ -381,6 +383,8 @@ def isSelection(selection: Any) -> tuple[bool, str]:
 
 class OptionTreeUtils:
     '''
+    选项树方法集。声明树的一些标准方法。<br>Option tree method set. It declares some standard methods of a tree.
+    
     该类没有任何实例属性。该类只收集一些方法。所有方法都是类方法，可直接引用该类调用。<br>This class doesn't have any instance attributes. The class serves merely as a collection of methods. All of these methods are class methods and can be invoked by referencing the class directly.
     '''
     @classmethod
@@ -1365,6 +1369,7 @@ class LoLRandomElementSequence:
         }
     }
     TIER_CASE_MAP: dict[str, str] = {key.lower(): key for key in VALID_TIERS_STR}
+    SELECTION_FIELD_ORDER: dict[str, list[str]] = {"Selection": ["action", "tier", "rerolled", "reroll", "selections", "source"], "Option": ["tier", "id", "modifierId", "value", "upgrade", "isAbilityAugment", "spellId", "picked", "rerolled", "reroll", "derivation", "mutation"]} #选择行为数据的期望键序（Expected key order of selection behavior data）
     
     def __init__(self) -> None:
         '''
@@ -1774,6 +1779,36 @@ class LoLRandomElementSequence:
         :type locale: Literal["en_US", "zh_CN"]
         '''
         raise NotImplementedError("Method body not declared. Call this method in a sub-class instead.")
+    
+    @classmethod
+    def canonicalize_option(cls, option: Option) -> dict[str, Any]: #这里没有把返回类型写成`Option`，因为那样的话严格的类型检查模式会报错（Here the return type isn't written as `Option`, but in that way the strict type checking mode will give an error）
+        '''
+        将选项的键按照期望的顺序排列。<br>Order the keys of option data in a pre-defined order.
+        
+        :param option: 选项数据。<br>Option data.
+        :type option: Option
+        :return: 键排好序的独立选项数据。<br>Option data whose keys are ordered.
+        :rtype: Option
+        '''
+        order: list[str] = cls.SELECTION_FIELD_ORDER["Option"]
+        keys: list[str] = [key for key in order if key in option] + sorted(key for key in option if not key in order)
+        derivation_canonicalized: list[dict[str, Any]] = list(map(cls.canonicalize_option, option.get("derivation", [])))
+        return {key: derivation_canonicalized if key == "derivation" else option[key] for key in keys}
+    
+    @classmethod
+    def canonicalize_selection(cls, selection: Selection) -> dict[str, Any]:
+        '''
+        将选择行为数据中的键及其选项的键按照期望的顺序排列。<br>Order the keys of selection data and the keys of its option data in a pre-defined order.
+        
+        :param selection: 选择行为数据。<br>Selection behavior data.
+        :type selection: Selection
+        :return: 键排好序的选择行为数据。<br>Selection data whose keys are ordered.
+        :rtype: Selection
+        '''
+        order: list[str] = cls.SELECTION_FIELD_ORDER["Selection"]
+        keys: list[str] = [key for key in order if key in selection] + sorted(key for key in selection if not key in order)
+        selections_canonicalized: list[dict[str, Any]] = list(map(cls.canonicalize_option, selection["selections"]))
+        return {key: selections_canonicalized if key == "selections" else selection[key] for key in keys}
     
     def export_timeline(self, useInternalName: bool = False, useIntegerTier: bool = False, locale: Locale = "zh_CN") -> str:
         '''
@@ -3689,10 +3724,11 @@ class SequenceCLI:
             elif file_path == "0":
                 break
             else:
+                selections_canonicalized: list[dict[str, Any]] = list(map(LoLRandomElementSequence.canonicalize_selection, self.sequence.selections))
                 os.makedirs(os.path.dirname(file_path), exist_ok = True)
                 try:
                     with open(file_path, "w", encoding = "utf-8") as fp:
-                        json.dump(self.sequence.selections, fp, indent = 4, ensure_ascii = False)
+                        json.dump(selections_canonicalized, fp, indent = 4, ensure_ascii = False)
                 except PermissionError:
                     print("拒绝访问。\nAccess denied.")
                 else:

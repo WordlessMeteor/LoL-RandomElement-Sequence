@@ -7,7 +7,7 @@ This repository is mainly used to **count** random elements in special modes of 
 ## Features
 1. Define a `LoLRandomElementSequence` class and standard methods of appending elements, recalling snapshots and clearing elements.
 2. Support reading and exporting stat anvil sequence.
-    1. Export stat anvil selection behavior <ins>sequence</ins> as timeline text.
+    1. Export stat anvil selection behavior <ins>sequence</ins> as timeline text or a json file.
     2. Copy stat anvil counter <ins>snapshot</ins> into clipboard, for pasting into **Adobe Premiere Pro** software subsequently.
     3. Export stat anvil counter <ins>sequence</ins> as a table.
 
