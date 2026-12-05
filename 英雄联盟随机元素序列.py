@@ -2208,7 +2208,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
                 selection_text.lower(),
                 VALID_SOURCES,
                 self.ANVILSOURCE_CASE_MAP if useInternalName else ANVILSOURCE_MATCH_MAP,
-                self.VALID_TIERS_STR | self.VALID_TIERS_INT if useInternalName else set(TIER_MATCH_MAP.keys()),
+                set(map(lambda x: x.lower(), self.VALID_TIERS_STR)) | self.VALID_TIERS_INT if useInternalName else set(map(lambda x: x.lower(), TIER_MATCH_MAP.keys())),
                 self.TIER_MAP | self.TIER_CASE_MAP if useInternalName else TIER_MATCH_MAP,
                 set(self.ANVILTYPE_CASE_MAP.keys()) if useInternalName else set(ANVILTYPE_MATCH_MAP.keys()),
                 self.ANVILTYPE_CASE_MAP if useInternalName else ANVILTYPE_MATCH_MAP,
@@ -2261,7 +2261,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
         if useInternalName:
             source_map: dict[str, str] = {key: key for key in self.ANVILSOURCE_STRINGTABLE}
             tier_map: dict[str, str | int] = {value: key for key, value in self.TIER_MAP.items()} if useIntegerTier else {key: key for key in self.VALID_TIERS_STR}
-            elementName_id_map: dict[str, str] = {value: key for key, value in self.ANVILTYPE_STRINGTABLE}
+            elementName_id_map: dict[str, str] = {key: key for key in self.ANVILTYPE_STRINGTABLE}
         else:
             source_map = {key: value[locale] for key, value in self.ANVILSOURCE_STRINGTABLE.items()}
             tier_map = {key: value[locale] for key, value in self.TIER_STRINGTABLE.items()}
