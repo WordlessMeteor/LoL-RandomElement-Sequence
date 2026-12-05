@@ -1169,65 +1169,72 @@ class TimelineParser:
         error_location: tuple[int, ...] = (line_index, )
         if matchObj := self.pSelection.search(selection_text.lower()):
             groups: dict[str, Any] = matchObj.groupdict()
-            source: str = groups["source"] #选择界面来源（Source of the selection screen）
+            source: Optional[str] = groups["source"] #选择界面来源（Source of the selection screen）
             rarity: Optional[str] = groups["tier"]
-            options_text: str = groups["options"]
-            isValidTier: bool = rarity is None or self.isValidElementTier(rarity, valid_tiers)
-            isValidSource: bool = self.isValidSelectionSource(source, valid_sources)
-            if isValidTier and isValidSource:
-                #位阶（Tier）
-                tier_norm: Optional[str] = None if rarity is None else self.normalize_tier(rarity, tier_map) #选择界面位阶（Selection screen tier）
-                #来源（Source）
-                sourceKey: str = source_map[source.lower()]
-                #选项部分（Option part）
-                picked_count: int = 0 #记录选择的选项数量以便校验（Record the number of selected options for verification）
-                options_supply: list[Option] = []
-                options_select: list[Option] = []
-                for i, option_text in enumerate(options_text.split(self.separator)):
-                    status, option_select, error = self.parse_option_tree(option_text, valid_tiers, tier_map, valid_names, elementId_name_map, tier_norm, line_index = line_index, option_index = i)
-                    if option_select is None:
-                        return (status, None, error)
-                    picked_count += option_select.get("picked", False)
-                    option_supply: Option = copy.deepcopy(option_select)
-                    if "picked" in option_supply:
-                        del option_supply["picked"]
-                    if "derivation" in option_supply:
-                        del option_supply["derivation"]
-                    if "mutation" in option_supply:
-                        del option_supply["mutation"]
-                    options_supply.append(option_supply)
-                    options_select.append(option_select)
-                #赋值（Assignment）
-                selection_supply: Selection = {
-                    "action": "supply",
-                    "selections": options_supply,
-                    "source": sourceKey
-                }
-                selection_select: Selection = {
-                    "action": "select",
-                    "selections": options_select,
-                    "source": sourceKey
-                }
-                if tier_norm is not None:
-                    selection_supply["tier"] = tier_norm
-                    selection_select["tier"] = tier_norm
-                if self.isValidSelectionTiers(selection_select):
-                    if picked_count == 0:
-                        return (0, [selection_supply], error_struct)
-                    elif picked_count == 1:
-                        return (0, [selection_supply, selection_select], error_struct)
+            options_text: Optional[str] = groups["options"]
+            if source is not None and options_text is not None:
+                isValidTier: bool = rarity is None or self.isValidElementTier(rarity, valid_tiers)
+                isValidSource: bool = self.isValidSelectionSource(source, valid_sources)
+                if isValidTier and isValidSource:
+                    #位阶（Tier）
+                    tier_norm: Optional[str] = None if rarity is None else self.normalize_tier(rarity, tier_map) #选择界面位阶（Selection screen tier）
+                    #来源（Source）
+                    sourceKey: str = source_map[source.lower()]
+                    #选项部分（Option part）
+                    picked_count: int = 0 #记录选择的选项数量以便校验（Record the number of selected options for verification）
+                    options_supply: list[Option] = []
+                    options_select: list[Option] = []
+                    for i, option_text in enumerate(options_text.split(self.separator)):
+                        status, option_select, error = self.parse_option_tree(option_text, valid_tiers, tier_map, valid_names, elementId_name_map, tier_norm, line_index = line_index, option_index = i)
+                        if option_select is None:
+                            return (status, None, error)
+                        picked_count += option_select.get("picked", False)
+                        option_supply: Option = copy.deepcopy(option_select)
+                        if "picked" in option_supply:
+                            del option_supply["picked"]
+                        if "derivation" in option_supply:
+                            del option_supply["derivation"]
+                        if "mutation" in option_supply:
+                            del option_supply["mutation"]
+                        options_supply.append(option_supply)
+                        options_select.append(option_select)
+                    #赋值（Assignment）
+                    selection_supply: Selection = {
+                        "action": "supply",
+                        "selections": options_supply,
+                        "source": sourceKey
+                    }
+                    selection_select: Selection = {
+                        "action": "select",
+                        "selections": options_select,
+                        "source": sourceKey
+                    }
+                    if tier_norm is not None:
+                        selection_supply["tier"] = tier_norm
+                        selection_select["tier"] = tier_norm
+                    if self.isValidSelectionTiers(selection_select):
+                        if picked_count == 0:
+                            return (0, [selection_supply], error_struct)
+                        elif picked_count == 1:
+                            return (0, [selection_supply, selection_select], error_struct)
+                        else:
+                            error_struct["INCORRECT_PICK_COUNT"] = error_location
+                            return (5, None, error_struct)
                     else:
-                        error_struct["INCORRECT_PICK_COUNT"] = error_location
+                        error_struct["NOTGIVEN_SELECTION_TIER"] = error_location
                         return (5, None, error_struct)
                 else:
-                    error_struct["NOTGIVEN_SELECTION_TIER"] = error_location
+                    if not isValidTier:
+                        error_struct["INVALID_SELECTION_TIER"] = error_location
+                    if not isValidSource:
+                        error_struct["INVALID_SELECTION_SOURCE"] = error_location
                     return (5, None, error_struct)
             else:
-                if not isValidTier:
-                    error_struct["INVALID_SELECTION_TIER"] = error_location
-                if not isValidSource:
-                    error_struct["INVALID_SELECTION_SOURCE"] = error_location
-                return (5, None, error_struct)
+                if source is None:
+                    error_struct["SOURCE_NOT_MATCHED"] = error_location
+                if options_text is None:
+                    error_struct["OPTION_TEXT_NOT_MATCHED"] = error_location
+                return (4, None, error_struct)
         else:
             error_struct["SELECTION_NOT_MATCHED"] = error_location
             return (4, None, error_struct)
@@ -2234,6 +2241,10 @@ class StatAnvilSequence(LoLRandomElementSequence):
                         print("选择界面位阶不正确。\nIncorrect selection screen tier.")
                     elif errorCode == "INVALID_SELECTION_SOURCE":
                         print("选择界面来源不正确。\nIncorrect selection screen source.")
+                    elif errorCode == "SOURCE_NOT_MATCHED":
+                        print("未识别到选择界面来源。请检查语法和输入语言。\nSelection screen source not identified. Please check the syntax and the input language.")
+                    elif errorCode == "OPTION_TEXT_NOT_MATCHED":
+                        print("未识别到选项文本。请检查语法和输入语言。\nOption text not identified. Please check the syntax and the input language.")
                     elif errorCode == "SELECTION_NOT_MATCHED":
                         print("未识别到选择界面。请检查语法。\nSelection screen not identified. Please check the syntax.")
                     #残差（Residual）
