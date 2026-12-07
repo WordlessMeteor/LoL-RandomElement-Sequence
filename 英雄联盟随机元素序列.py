@@ -578,8 +578,10 @@ class TimelineParser:
     NAME_CHAR_EN: str = f"(?:(?:{NAME_CHAR_SIDE_EN}{NAME_CHAR_MIDDLE_EN}*{NAME_CHAR_SIDE_EN})|{NAME_CHAR_SIDE_EN})"
     TIER_ZH: str = "白银阶|黄金阶|棱彩阶|0|1|2"
     TIER_EN: str = "silver|gold|prismatic|0|1|2"
-    SELECTION_ZH: str = rf"(?:（(?P<index>\d+)）)?\s*(?:（(?P<source>{NAME_CHAR_ZH})）)?\s*(?:（(?P<tier>{TIER_ZH})）)?\s*(?P<options>.*)" #用户输入时开头可以不必带上序号；来源设置成可选是因为强化符文不一定有来源，没有来源代表自动发放的（The user input doesn't have to start with an index; source is set optional because augments don't need to have a source; an augment without a source means it's automatically provided）
-    SELECTION_EN: str = rf"(?:\((?P<index>\d+)\))?\s*(?:\((?P<source>{NAME_CHAR_EN})\))?\s*(?:\((?P<tier>{TIER_EN})\))?\s*(?P<options>.*)"
+    REROLL_SYMBOL_ZH: str = "（↻）"
+    REROLL_SYMBOL_EN: str = r"\(↻\)"
+    SELECTION_ZH: str = rf"(?:（(?P<index>\d+(?:\-\d+)?)）)?\s*(?:（(?P<source>{NAME_CHAR_ZH})）)?\s*(?:（(?P<tier>{TIER_ZH})）)?\s*(?P<rerolled>{REROLL_SYMBOL_ZH})?\s*(?P<options>.*)" #用户输入时开头可以不必带上序号；来源设置成可选是因为强化符文不一定有来源，没有来源代表自动发放的（The user input doesn't have to start with an index; source is set optional because augments don't need to have a source; an augment without a source means it's automatically provided）
+    SELECTION_EN: str = rf"(?:\((?P<index>\d+(?:\-\d+)?)\))?\s*(?:\((?P<source>{NAME_CHAR_EN})\))?\s*(?:\((?P<tier>{TIER_EN})\))?\s*(?P<rerolled>{REROLL_SYMBOL_EN})?\s*(?P<options>.*)"
     pSelectionZH: re.Pattern[str] = re.compile(SELECTION_ZH)
     pSelectionEN: re.Pattern[str] = re.compile(SELECTION_EN)
     ##选项（Option）
@@ -587,16 +589,15 @@ class TimelineParser:
     PICKED_SYMBOL_EN: str = r"\(√\)"
     HYPHEN_ZH: str = "—"
     HYPHEN_EN: str = "-"
-    OPTION_ZH: str = rf"(?:{TIER_ZH}{HYPHEN_ZH})?{NAME_CHAR_ZH}\s*(?:（{_sExpression}）)?\s*(?:{PICKED_SYMBOL_ZH})?" #初步识别整个锻造器的部分（First, identify the whole anvil part）
-    OPTION_EN: str = rf"(?:{TIER_EN}{HYPHEN_EN})?{NAME_CHAR_EN}\s*(?:（{_sExpression}）)?\s*(?:{PICKED_SYMBOL_EN})?"
-    OPTION_LABEL_ZH: str = rf"(?:(?P<tier>{TIER_ZH}){HYPHEN_ZH})?(?P<name>{NAME_CHAR_ZH})\s*(?:（(?P<value>{_sExpression})）)?\s*(?P<picked>{PICKED_SYMBOL_ZH})?" #初步识别整个锻造器的部分（First, identify the whole anvil part）
-    OPTION_LABEL_EN: str = rf"(?:(?P<tier>{TIER_EN}){HYPHEN_EN})?(?P<name>{NAME_CHAR_EN})\s*(?:\((?P<value>{_sExpression})\))?\s*(?P<picked>{PICKED_SYMBOL_EN})?"
+    OPTION_ZH: str = rf"(?:{TIER_ZH}{HYPHEN_ZH})?{NAME_CHAR_ZH}\s*(?:（{_sExpression}）)?\s*(?:{REROLL_SYMBOL_ZH})?\s*(?:{PICKED_SYMBOL_ZH})?" #初步识别整个锻造器的部分（First, identify the whole anvil part）
+    OPTION_EN: str = rf"(?:{TIER_EN}{HYPHEN_EN})?{NAME_CHAR_EN}\s*(?:（{_sExpression}）)?\s*(?:{REROLL_SYMBOL_EN})?\s*(?:{PICKED_SYMBOL_EN})?"
+    OPTION_LABEL_ZH: str = rf"(?:(?P<tier>{TIER_ZH}){HYPHEN_ZH})?(?P<name>{NAME_CHAR_ZH})\s*(?:（(?P<value>{_sExpression})）)?\s*(?P<rerolled>{REROLL_SYMBOL_ZH})?\s*(?P<picked>{PICKED_SYMBOL_ZH})?"
+    OPTION_LABEL_EN: str = rf"(?:(?P<tier>{TIER_EN}){HYPHEN_EN})?(?P<name>{NAME_CHAR_EN})\s*(?:\((?P<value>{_sExpression})\))?\s*(?P<rerolled>{REROLL_SYMBOL_EN})?\s*(?P<picked>{PICKED_SYMBOL_EN})?"
     pOptionZH: re.Pattern[str] = re.compile(OPTION_LABEL_ZH)
     pOptionEN: re.Pattern[str] = re.compile(OPTION_LABEL_EN)
     ##选项分隔（Option delimiter）
     SEPARATOR_ZH: str = "、"
     SEPARATOR_EN: str = ","
-    REROLL_SYMBOL: str = "↻"
     TRANSFORM_SYMBOL_ZH: str = "→" #在属性锻造器中仅用于两个随机碎片（In stat anvils, it's only used for Two Random Shards）
     TRANSFORM_SYMBOL_EN: str = "->"
     AND_SYMBOL: str = r"\+"
@@ -923,6 +924,7 @@ class TimelineParser:
                 except:
                     error_struct["INVALID_VALUE_EXPRESSION"] = error_location
                     return (2, None, error_struct)
+            rerolled: bool = groups_option.get("rerolled") is not None #选项是否被重随。适用于斗魂竞技场V4及以后和海克斯大乱斗（Whether the option is rerolled. Applies to Arena after and including V4 and ARAM: Mayhem）
             picked: bool = groups_option.get("picked") is not None #选项是否被选择（Whether the option is picked）
             isValidTier: bool = rarity is None or self.isValidElementTier(rarity, valid_tiers)
             isValidName: bool = self.isValidElementName(name, valid_names)
@@ -941,9 +943,12 @@ class TimelineParser:
                 #选项识别码（Option id）
                 elementId: str = self.normalize_elementId(name, elementId_name_map, tier_norm)
                 option["id"] = elementId
+                #重随状态（Rerolled status）
+                if rerolled:
+                    option["rerolled"] = True
                 #已选择状态（Picked status）
                 if picked:
-                    option["picked"] = picked
+                    option["picked"] = True
                 #取值（Value）
                 if value != 0:
                     option["value"] = value
@@ -1023,7 +1028,10 @@ class TimelineParser:
         pPickedSymbolZH: re.Pattern[str] = re.compile(self.PICKED_SYMBOL_ZH)
         pPickedSymbolEN: re.Pattern[str] = re.compile(self.PICKED_SYMBOL_EN)
         pPickedSymbol: re.Pattern[str] = pPickedSymbolZH if self.locale == "zh_CN" else pPickedSymbolEN
-        content_bracket_patterns: list[re.Pattern[str]] = [pNumber, pPickedSymbol] #被这些正则表达式识别到的括号一律属于选项的正文部分（Any parenthesis identified by any of these regular expressions is treated as a part of the option's content）
+        pRerollSymbolZH: re.Pattern[str] = re.compile(self.REROLL_SYMBOL_ZH)
+        pRerollSymbolEN: re.Pattern[str] = re.compile(self.REROLL_SYMBOL_EN)
+        pRerollSymbol: re.Pattern[str] = pRerollSymbolZH if self.locale == "zh_CN" else pRerollSymbolEN
+        content_bracket_patterns: list[re.Pattern[str]] = [pNumber, pPickedSymbol, pRerollSymbol] #被这些正则表达式识别到的括号一律属于选项的正文部分（Any parenthesis identified by any of these regular expressions is treated as a part of the option's content）
         #定义一些函数，判断括号是不是作为选项的正文的一部分（Define some function to judge whether a parenthesis is a part of the option's content）
         def isContent_leftBracket(index: int) -> bool:
             '''
@@ -1171,6 +1179,7 @@ class TimelineParser:
             groups: dict[str, Any] = matchObj.groupdict()
             source: Optional[str] = groups["source"] #选择界面来源（Source of the selection screen）
             rarity: Optional[str] = groups["tier"]
+            screen_rerolled: bool = groups.get("rerolled") is not None #选择界面是否被重随过。适用于前三代斗魂竞技场（Whether the selection screen has been rerolled. Applies to the first three runs of Arena）
             options_text: Optional[str] = groups["options"]
             if source is not None and options_text is not None:
                 isValidTier: bool = rarity is None or self.isValidElementTier(rarity, valid_tiers)
@@ -1181,27 +1190,41 @@ class TimelineParser:
                     #来源（Source）
                     sourceKey: str = source_map[source.lower()]
                     #选项部分（Option part）
+                    option_rerolled_count: int = 0 #记录重随的选项数量以便校验（Record the number of rerolled options for verification）
                     picked_count: int = 0 #记录选择的选项数量以便校验（Record the number of selected options for verification）
                     options_supply: list[Option] = []
+                    options_reroll: list[Option] = []
                     options_select: list[Option] = []
                     for i, option_text in enumerate(options_text.split(self.separator)):
                         status, option_select, error = self.parse_option_tree(option_text, valid_tiers, tier_map, valid_names, elementId_name_map, tier_norm, line_index = line_index, option_index = i)
                         if option_select is None:
                             return (status, None, error)
+                        option_rerolled_count += option_select.get("rerolled", False)
                         picked_count += option_select.get("picked", False)
                         option_supply: Option = copy.deepcopy(option_select)
-                        if "picked" in option_supply:
-                            del option_supply["picked"]
-                        if "derivation" in option_supply:
-                            del option_supply["derivation"]
-                        if "mutation" in option_supply:
-                            del option_supply["mutation"]
+                        for key in ["rerolled", "picked", "derivation", "mutation"]:
+                            if key in option_supply:
+                                del option_supply[key] #从供应选项中移除不该出现的键（Remove keys that shouldn't exist from a supplied option）
+                        option_reroll: Option = copy.deepcopy(option_select)
+                        for key in ["picked", "derivation", "mutation"]:
+                            if key in option_reroll:
+                                del option_reroll[key] #从重随选项中移除不该出现的键（Remove keys that shouldn't exist from a rerolled option）
+                        if "rerolled" in option_select:
+                            del option_select["rerolled"] #从已选择的选项中移除重随键（Remove reroll key from a selected option）
                         options_supply.append(option_supply)
+                        options_reroll.append(option_reroll)
                         options_select.append(option_select)
+                    #确定整体重随状态（Determine the rerolled status）
+                    rerolled: bool = screen_rerolled or option_rerolled_count > 0 #虽然下文规定`option_rerolled_count > 1`不合法，但是它是有含义的，代表选择界面中有多个选项被重随，只不过用户忘记拆成多个重随行为了（Although `option_rerolled_count > 1` is declared illegal in the following context, here it means multiple options are rerolled in a selection screen. It's just that the user forgot to split it into multiple reroll behaviors）
                     #赋值（Assignment）
                     selection_supply: Selection = {
                         "action": "supply",
                         "selections": options_supply,
+                        "source": sourceKey
+                    }
+                    selection_reroll: Selection = {
+                        "action": "reroll",
+                        "selections": options_reroll,
                         "source": sourceKey
                     }
                     selection_select: Selection = {
@@ -1209,16 +1232,23 @@ class TimelineParser:
                         "selections": options_select,
                         "source": sourceKey
                     }
+                    if screen_rerolled:
+                        selection_reroll["rerolled"] = True
                     if tier_norm is not None:
                         selection_supply["tier"] = tier_norm
+                        selection_reroll["tier"] = tier_norm
                         selection_select["tier"] = tier_norm
                     if self.isValidSelectionTiers(selection_select):
-                        if picked_count == 0:
-                            return (0, [selection_supply], error_struct)
-                        elif picked_count == 1:
-                            return (0, [selection_supply, selection_select], error_struct)
+                        if picked_count <= 1 and option_rerolled_count <= 1:
+                            if picked_count == 0: #本程序规定：①只有已选择标记的时间轴文本可以同时产生一个供应动作和一个选择动作；②既有重随标记又有已选择标记的时间轴文本可以同时产生一个重随动作和一个选择动作；③只有重随标记的时间轴文本不允许同时产生一个供应动作和一个重随动作，因为不知道重随的选项在重随前是什么。（这三条规定是很合理的，因为供应和重随标志着一个选择界面的出现，而选择标志着一个选择界面的结束。）所以，这里讨论`picked_count == 0`的代码比讨论`option_rerolled_count == 0`的代码要好写，只需要对待返回的选择行为列表的第一个元素进行讨论即可【This program specifies: ① A timeline text with only a picked symbol can produce a supply action and a selection action. ② A timeline text with both a reroll symbol and a picked symbol can produce a reroll action and a select action. ③ A timeline text with only a reroll symbol isn't allowed to produce both a supply action and a reroll action, because we don't know what the rerolled option is before the reroll. (The three rules are reasonable, because supply and reroll mark the appearance of a selection screen, while selection marks the end of a selection screen.) Therefore, it's easier to write code based on the condition `picked_count == 0` than it is to write code based on `option_rerolled_count == 0`, as one only needs to examine the first element of the selection behavior list to return】
+                                return (0, [selection_reroll if rerolled else selection_supply], error_struct)
+                            else:
+                                return (0, [selection_reroll if rerolled else selection_supply, selection_select], error_struct)
                         else:
-                            error_struct["INCORRECT_PICK_COUNT"] = error_location
+                            if option_rerolled_count > 1:
+                                error_struct["AMBIGUOUS_REROLL_ORDER"] = error_location
+                            if picked_count > 1:
+                                error_struct["INCORRECT_PICK_COUNT"] = error_location
                             return (5, None, error_struct)
                     else:
                         error_struct["NOTGIVEN_SELECTION_TIER"] = error_location
@@ -1272,11 +1302,14 @@ class TimelineParser:
         #取值（Value）
         option_value: float = option.get("value", 0) #注意，没写数值的锻造器，其数值应当被认为是1。但是这里为了不让其显示，将第二个参数设置成0（Note that the value of anvils which don't write values out should be 1. However, in order not to display it, the second parameter is set to 0）
         option_value_str: str = "" if option_value == 0 else f"（{option_value}）" if self.locale == "zh_CN" else f" ({option_value})"
+        #重随标记（Reroll symbol）
+        option_rerolled: bool = option.get("rerolled", False)
+        option_rerolled_str: str = "" if not option_rerolled else "（↻）" if self.locale == "zh_CN" else " (↻)"
         #已选择标记（Picked symbol）
         option_picked: bool = option.get("picked", False)
         option_picked_str: str = "" if not option_picked else "（√）" if self.locale == "zh_CN" else " (√)"
         #汇总（Summary）
-        option_text: str = f"{option_tier_str}{option_name}{option_value_str}{option_picked_str}"
+        option_text: str = f"{option_tier_str}{option_name}{option_value_str}{option_rerolled_str}{option_picked_str}"
         return option_text
     
     def export_option_tree(self, option: Option, tier_map: dict[str, str | int], elementName_id_map: dict[str, str]) -> str:
@@ -1309,7 +1342,7 @@ class TimelineParser:
             option_text += f"→（{derivation_text}）" if self.locale == "zh_CN" else f" -> ({derivation_text})"
         return option_text
     
-    def export_selection(self, selection: Selection, source_map: dict[str, str], tier_map: dict[str, str | int], elementName_id_map: dict[str, str], index: Optional[int] = None) -> str:
+    def export_selection(self, selection: Selection, source_map: dict[str, str], tier_map: dict[str, str | int], elementName_id_map: dict[str, str], index: tuple[int, int]) -> str:
         '''
         将一段选择数据导出为时间轴文本。<br>Export a piece of selection data into the timeline text.
         
@@ -1330,12 +1363,13 @@ class TimelineParser:
             在指定`useInternalName`属性为真时，用户可以提供一个键值完全相同的字典。<br>When the `useInternalName` attribute is set to True, the user can provide a dictionary with identical keys and values.
         :type elementName_id_map: dict[str, str]
         :param index: 选择行为的索引。如果未指定，则导出的时间轴文本中不包含索引。<br>The index of the selection behavior. If it's not specified, then the exported timeline text won't include the index information.
-        :type index: int
+        :type index: tuple[int, int]
         :return: 选择行为的时间轴文本，包含质变和突变信息。<br>The timeline text of the selection behavior.
         :rtype: str
         '''
         #序号（Index）
-        index_str: str = "" if index is None else f"（{index}）" if self.locale == "zh_CN" else f"({index}) "
+        group_index, screen_index = index
+        index_str: str = f"（{group_index}-{screen_index}）" if self.locale == "zh_CN" else f"({group_index}-{screen_index}) "
         #来源（Source）
         sourceKey: str = selection["source"]
         source: str = sourceKey if self.useInternalName else source_map[sourceKey]
@@ -1343,13 +1377,16 @@ class TimelineParser:
         #位阶（Tier）
         rarity: Optional[str] = self.get_tier_name(selection["tier"], tier_map) if "tier" in selection else None
         selection_tier_str: str = "" if rarity is None else f"（{rarity}）" if self.locale == "zh_CN" else f"({rarity}) "
+        #重随标记（Reroll symbol）
+        selection_rerolled: bool = selection.get("rerolled", False)
+        selection_rerolled_str: str = "" if not selection_rerolled else "（↻）" if self.locale == "zh_CN" else "(↻) "
         #选项部分（Option part）
         separator: str = self.separator
         if self.locale == "en_US":
             separator += " "
         options_text: str = separator.join(list(map(lambda x: self.export_option_tree(x, tier_map, elementName_id_map), selection["selections"])))
         #汇总（Summary）
-        record: str = f"{index_str}{source_str}{selection_tier_str}{options_text}"
+        record: str = f"{index_str}{source_str}{selection_tier_str}{selection_rerolled_str}{options_text}"
         return record
 
 class LoLRandomElementSequence:
@@ -1637,9 +1674,9 @@ class LoLRandomElementSequence:
                             leaf_tier: str = OptionTreeUtils.get_tier(option, leaf_path, tier)
                             self.counter_effective[leaf_tier][leaf_option["id"]]["selectCount"] += 1
                             self.counter_effective[leaf_tier][leaf_option["id"]]["value"] = leaf_option.get("value", 0)
-            if action == "reroll" and option_rerolled: #计数器仍统计对升级强化符文的重随（The counter still count the rerolls of augments to level up）
-                option_counter_supply["reroll"] -= 1
-                option_counter_effective["reroll"] -= 1
+            # if action == "reroll" and option_rerolled: #计数器仍统计对升级强化符文的重随（The counter still count the rerolls of augments to level up）
+            #     option_counter_supply["reroll"] -= 1
+            #     option_counter_effective["reroll"] -= 1
             option_counter_supply["value"] = option_counter_effective["value"] = option_value
         self.snapshot() #将最近一次变动保存到序列中（Save the latest change into the sequence）
         self.latest_selection = selection_norm
@@ -1709,9 +1746,9 @@ class LoLRandomElementSequence:
                             leaf_tier: str = OptionTreeUtils.get_tier(option, leaf_path, tier)
                             self.counter_effective[leaf_tier][leaf_option["id"]]["selectCount"] -= 1
                             self.counter_effective[leaf_tier][leaf_option["id"]]["value"] = self.sequence_effective[-2][tier][leaf_option["id"]]["value"]
-            if action == "reroll" and option_rerolled: #计数器仍统计对升级强化符文的重随（The counter still count the rerolls of augments to level up）
-                option_counter_supply["reroll"] += 1
-                option_counter_effective["reroll"] += 1
+            # if action == "reroll" and option_rerolled: #计数器仍统计对升级强化符文的重随（The counter still count the rerolls of augments to level up）
+            #     option_counter_supply["reroll"] += 1
+            #     option_counter_effective["reroll"] += 1
             option_counter_supply["value"] = self.sequence_supply[-2][tier][elementId]["value"] #恢复到上一个快照的值（Restore to the value of the previous snapshot）
             option_counter_effective["value"] = self.sequence_effective[-2][tier][elementId]["value"]
         #后处理（Post processing）
@@ -1906,6 +1943,10 @@ class StatAnvilSequence(LoLRandomElementSequence):
         if _tier in VALID_TYPES:
             STAT_ANVIL_SNAPSHOT_TEMPLATE[_tier] = {_anvilType: {"supplyCount": 0, "selectCount": 0, "value": 0} for _anvilType in VALID_TYPES[_tier]}
     ANVILSOURCE_STRINGTABLE: Stringtable = {
+        ".": {
+            "en_US": "Default",
+            "zh_CN": "默认"
+        },
         "Items/6032": {
             "en_US": "Stat Bonus",
             "zh_CN": "属性加成",
@@ -2233,6 +2274,8 @@ class StatAnvilSequence(LoLRandomElementSequence):
                     elif errorCode == "PROGRAM_DESIGN_FLAW":
                         print("程序设计有误。请联系开发人员修复程序。\nProgram design has a mistake. Please contact the developer to fix the program.")
                     #来自加载选择行为方法（From `parse_selection` method）
+                    elif errorCode == "AMBIGUOUS_REROLL_ORDER":
+                        print("选项重随数量错误。应重随1个选项。\nIncorrect number of rerolled options. Expected 1 option rerolled.")
                     elif errorCode == "INCORRECT_PICK_COUNT":
                         print("选项选择数量错误。应选择1个选项。\nIncorrect number of selected options. Expected 1 option selected.")
                     elif errorCode == "NOTGIVEN_SELECTION_TIER":
@@ -2266,16 +2309,66 @@ class StatAnvilSequence(LoLRandomElementSequence):
             source_map = {key: value[locale] for key, value in self.ANVILSOURCE_STRINGTABLE.items()}
             tier_map = {key: value[locale] for key, value in self.TIER_STRINGTABLE.items()}
             elementName_id_map = {key: value[locale] for key, value in self.ANVILTYPE_STRINGTABLE.items()}
+        #选择动作分组（Selection behavior grouping）
+        selection_groups: list[list[Selection]] = [] #每个分组的第一个行为一定是供应行为，最后一个行为一定是选择行为（如有）（In each group, the first action must be a supply action, and the last action must be a select action, if it exists）
+        obselete_selection_indices: list[int] = [] #存储无法被划分到任何组的选择行为（Store selection behaviors that can't be categorized into any group）
+        selection_index_iter: list[int] = [] #临时存储已经遍历过的选择行为索引（Temporarily store each traversed selection behavior index）
+        selection_group_iter: list[Selection] = [] #临时存储每个选择行为分组（Temporarily store each selection behavior group）
+        group_open: bool = False #当前分组是否处于开放状态，等待追加选择行为（Whether the current group is open to append any selection behavior）
+        for i, selection in enumerate(self.selections):
+            if selection["action"] == "supply":
+                if group_open:
+                    obselete_selection_indices.extend(selection_index_iter)
+                    selection_index_iter.clear()
+                    selection_group_iter.clear()
+                else:
+                    group_open = True
+                    selection_index_iter.append(i)
+                    selection_group_iter.append(selection)
+            elif selection["action"] == "reroll":
+                if group_open:
+                    selection_index_iter.append(i)
+                    selection_group_iter.append(selection)
+                else:
+                    obselete_selection_indices.append(i)
+            else:
+                if group_open:
+                    selection_index_iter.append(i)
+                    selection_group_iter.append(selection)
+                    group_open = False
+                    selection_groups.append(selection_group_iter[:])
+                    selection_index_iter.clear()
+                    selection_group_iter.clear()
+                else:
+                    obselete_selection_indices.append(i)
+        else: #如果最后一组的最后一个选择行为不是选择动作，则需要通过此分支添加最后一组（If the last selection behavior of the last group isn't a select action, then use this branch to append the last group）
+            if group_open:
+                group_open = False
+                selection_groups.append(selection_group_iter[:])
+                selection_index_iter.clear()
+                selection_group_iter.clear()
+        if len(obselete_selection_indices) > 0:
+            print("警告：以下索引指向的选择动作不规范，将不会导出为时间轴文本：\nWarning: Selection behaviors represented by the following indices are invalid and thus won't be exported to timeline texts:\n" + str(obselete_selection_indices))
         #导出时间轴文本（Export timeline）
         parser: TimelineParser = TimelineParser("statanvil", locale = locale, useInternalName = useInternalName)
         result: str = "" #初始化结果字符串（Initialize the result string）
-        for i, selection in enumerate(self.selections):
-            if selection["action"] != "select" and i != len(self.selections) - 1: #导出结果时，将供应和选择行为导出为一行。同时，如果最后一条记录是供应行为，也应单独导出，例如在水晶枢纽爆炸时购买了一个属性锻造器但是没有选择。这要求原始数据是合理的（When the program is going to export the result, the supply and select actions should be exported into one line. Meanwhile, if the final record is a supply action, it should also be exported, for example a player buys a stat anvil but never select it even if the Nexus explodes. This requires the source data are legal）
-                continue
-            #序号（Index）
-            index: int = i // 2 + 1
-            record: str = parser.export_selection(selection, source_map, tier_map, elementName_id_map, index = index)
-            result += record + "\n"
+        for i, selection_group in enumerate(selection_groups): #导出结果时，将供应和选择行为导出为一行，将重随和选择行为导出为一行（When the program is going to export the result, the supply and select actions should be exported into one line, and the reroll and select actions should be exported into one line, too）
+            if len(selection_group) > 1 and selection_group[-1]["action"] == "select":
+                selection1: Selection = selection_group[-2] #倒数第二个选择行为，可能是供应动作或者重随动作（The second selection behavior to last. Might be a supply action or a reroll action）
+                selection2: Selection = selection_group[-1] #最后一个选择行为，是选择动作（The last selection behavior is a select action）
+                #将倒数第二个选择行为的重随信息保留到最后一个选择行为中（Save the reroll information in the second selection behavior to last to the last selection behavior）
+                if selection1.get("rerolled", False):
+                    selection2["rerolled"] = True
+                else: #这个else也可以不写（This "else" can be skipped）
+                    for j, option in enumerate(selection1["selections"]):
+                        if option.get("rerolled", False):
+                            selection2["selections"][j]["rerolled"] = True
+                selection_group_export: list[Selection] = selection_group[:-2] + [selection2] #经过特殊处理，专门用于导出的选择行为分组。与原分组相比，该分组将最后两个选择行为合并为一个行为（A selection behavior group specially processed for export. Compared with the original group, this group combines the last two selection behaviors of the original group into one selection behavior）
+            else: #如果最后一条记录是供应或重随动作，也应单独导出，例如在水晶枢纽爆炸时购买了一个属性锻造器但是没有选择（If the final record is a supply or reroll action, it should also be exported, for example a player buys a stat anvil but never select it even if the Nexus explodes）
+                selection_group_export = selection_group
+            for j, selection in enumerate(selection_group_export):
+                record: str = parser.export_selection(selection, source_map, tier_map, elementName_id_map, index = (i + 1, j + 1))
+                result += record + "\n"
         return result
     
     def organize_anvil_data(self, useEffectiveCount: bool = False, index: int = -1) -> dict[str, dict[str, dict[str, Any]]]:
