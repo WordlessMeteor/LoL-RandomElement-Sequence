@@ -239,6 +239,14 @@ class ClipboardUtils:
         return b"\xfe\xff" + s.encode("utf-16-be").replace(b"\\", b"\\\\").replace(b"(", rb"\(").replace(b")", rb"\)")
 
 #第二部分：随机元素序列处理（Part 2: Random element sequence handling）
+class Mutation(TypedDict): #仅用于类型注释（Only used for type annotation）
+    '''
+    一个突变选项。<br>A mutation option.
+    '''
+    round: NotRequired[int] #回合数（Round number）
+    time: NotRequired[str] #时间字符串（Time string）
+    option: Option #选项数据（Option data）
+
 class Option(TypedDict): #仅用于类型注释（Only used for type annotation）
     '''
     选择界面中的选项。<br>An option in a selection screen.
@@ -247,13 +255,15 @@ class Option(TypedDict): #仅用于类型注释（Only used for type annotation�
     id: str #选项识别码（Option identifier）
     modifierId: NotRequired[str] #强化符文修饰（Augment modifier）
     upgrade: NotRequired[bool] #是否是升级选项。适用于26.09版本之后的斗魂竞技场（Whether this option is an upgrade. Applies to Arena after Patch 26.09）
+    level: NotRequired[int] #强化符文等级。适用于26.09版本之后的斗魂竞技场（Augment level. Applies to Arena after Patch 26.09）
+    isMaxLevel: NotRequired[bool] #选项已达到最大等级。适用于26.09版本之后的斗魂竞技场（Whether the option has reached the max level. Applies to Arena after Patch 26.09）
     isAbilityAugment: NotRequired[bool] #是否是技能强化符文。适用于26.10版本之后的海克斯大乱斗（Whether this option is an ability augment. Applies to ARAM: Mayhem after Patch 26.10）
     spellId: NotRequired[str] #强化技能代码。适用于26.10版本之后的海克斯大乱斗（Augmented spell id. Applies to ARAM: Mayhem after Patch 26.10）
     picked: NotRequired[bool] #是否选择该选项。同一个选择界面中只能选择一个选项（Whether this option is picked. Only one option can be picked in the same selection screen）
     rerolled: NotRequired[bool] #是否重随过该栏位。适用于海克斯大乱斗和25.09版本之后的斗魂竞技场（Whether this slot is rerolled. Applies to ARAM: Mayhem and Arena after Patch 25.09）
     value: NotRequired[float] #该选项的取值。适用于属性锻造器（The value of this option. Applies to stat anvil）
     derivation: NotRequired[list["Option"]] #该选项质变后的选项。适用于两个随机碎片和质变强化符文。注意，质变是可以套娃的（Options transmuted from this option. Applies to Two Random Shards and transmute augments. Note that transmutation may be nested）
-    mutation: NotRequired[list["Option"]] #该选项的突变历史。适用于斗魂竞技场（Mutation history of this option. Applies to Arena）
+    mutation: NotRequired[list[Mutation]] #该选项的突变历史。适用于斗魂竞技场（Mutation history of this option. Applies to Arena）
     reroll: NotRequired[int] #该选项的剩余重随次数。适用于海克斯大乱斗和25.09版本之后的斗魂竞技场。当该字段未指定时，使用默认重随次数（The remaining reroll times of this option. Applies to ARAM: Mayhem and Arena after Patch 25.09. When this field isn't specified, the default reroll count is used）
 
 class Selection(TypedDict): #仅用于类型注释（Only used for type annotation）
@@ -266,6 +276,35 @@ class Selection(TypedDict): #仅用于类型注释（Only used for type annotati
     rerolled: NotRequired[bool] #是否重随过该选择界面。适用于25.09版本之前的斗魂竞技场。当该字段未指定时，必须在`selections`字段下的每个选项中指定是否重随过（Whether this selection screen is rerolled. Applies to Arena before Patch 25.09. When this field isn't specified, each option under the `selections` field must specify whether it's rerolled）
     reroll: NotRequired[int] #该选择界面的剩余重随次数。适用于25.09版本之前的斗魂竞技场。当该字段未指定时，必须在`selections`字段下的每个选项中指定重随次数（The remaining reroll times of this selection screen. Applies to Arena before Patch 25.09. When this field isn't specified, each option under the `selections` field must specify a reroll count）
     source: str #唤起选择界面的来源。可为任意字符串（Source that invokes this selection screen. Can be any string）
+
+def isMutation(mutation: Any) -> tuple[bool, str]:
+    '''
+    判断一个对象是不是一段突变信息。<br>Judge whether an object is a piece of mutation information.
+    
+    这个函数只做格式检查，不做逻辑检查。<br>This function only checks the format, not the logic.
+    
+    :param option: 突变数据。<br>Mutation data.
+    :type option: Any
+    :return: 一个二元组。<br>A two-tuple.
+    
+        - 突变信息是否合法。<br>Whether the mutation is legal.
+        - 消息。<br>Message.
+    :rtype: tuple[bool, str]
+    '''
+    if not isinstance(mutation, dict):
+        return (False, "突变数据类型错误。\nInvalid mutation data type.")
+    if not "round" in mutation and not "time" in mutation or "round" in mutation and "time" in mutation:
+        return (False, "回合字段和时间字段只能同时有一个。\nThere should be either a round field or a time field.")
+    if "round" in mutation and not isinstance(mutation["round"], int):
+        return (False, "突变回合取值类型错误。应为整数类型。实际收到%s。\nInvalid mutation round data type. Expected int, received %s." %(type(mutation["round"]).__name__, type(mutation["round"]).__name__))
+    if "time" in mutation and not isinstance(mutation["time"], str):
+        return (False, "突变时间类型错误。应为整数类型。实际收到%s。\nInvalid mutation time data type. Expected int, received %s." %(type(mutation["time"]).__name__, type(mutation["time"]).__name__))
+    if not "option" in mutation:
+        return (False, "突变信息缺少选项字段。\nMissing mutation option field.")
+    is_option, message = isOption(mutation["option"])
+    if not is_option:
+        return (False, message)
+    return (True, "")
 
 def isOption(option: Any) -> tuple[bool, str]:
     '''
@@ -298,6 +337,14 @@ def isOption(option: Any) -> tuple[bool, str]:
     #     return (False, "选项缺少是否升级字段。\nMissing option upgrade field.")
     if "upgrade" in option and not isinstance(option["upgrade"], bool):
         return (False, "选项升级状态类型错误。应为逻辑值。实际收到%s。\nInvalid option upgrade data type. Expected bool, received %s." %(type(option["upgrade"]).__name__, type(option["upgrade"]).__name__))
+    # if not "level" in option:
+    #     return (False, "选项缺少等级字段。\nMissing option level field.")
+    if "level" in option and not isinstance(option["level"], int):
+        return (False, "选项等级类型错误。应为整数。实际收到%s。\nInvalid option level data type. Expected int, received %s." %(type(option["level"]).__name__, type(option["level"]).__name__))
+    # if not "isMaxLevel" in option:
+    #     return (False, "选项缺少是否最大等级字段。\nMissing option isMaxLevel field.")
+    if "isMaxLevel" in option and not isinstance(option["isMaxLevel"], int):
+        return (False, "选项最大等级字段类型错误。应为逻辑值。实际收到%s。\nInvalid option isMaxLevel data type. Expected bool, received %s." %(type(option["isMaxLevel"]).__name__, type(option["isMaxLevel"]).__name__))
     # if not "isAbilityAugment" in option:
     #     return (False, "选项缺少是否技能重载字段。\nMissing option isAbilityAugment field.")
     if "isAbilityAugment" in option and not isinstance(option["isAbilityAugment"], bool):
@@ -324,8 +371,14 @@ def isOption(option: Any) -> tuple[bool, str]:
         return (False, "选项派生类型错误。应为列表类型。实际收到%s。\nInvalid option derivation data type. Expected a list of Options, received %s." %(type(option["derivation"]).__name__, type(option["derivation"]).__name__))
     # if not "mutation" in option:
     #     return (False, "选项缺少突变字段。\nMissing option mutation field.")
-    if "mutation" in option and not isinstance(option["mutation"], list):
-        return (False, "选项突变类型错误。应为列表类型。实际收到%s。\nInvalid option mutation data type. Expected a list of Options, received %s." %(type(option["mutation"]).__name__, type(option["mutation"]).__name__))
+    if "mutation" in option:
+        if not isinstance(option["mutation"], list):
+            return (False, "选项突变类型错误。应为列表类型。实际收到%s。\nInvalid option mutation data type. Expected a list of Options, received %s." %(type(option["mutation"]).__name__, type(option["mutation"]).__name__))
+        else:
+            for mutation in option["mutation"]:
+                is_mutation, message = isMutation(mutation)
+                if not is_mutation:
+                    return (False, message)
     return (True, "")
 
 def isSelection(selection: Any) -> tuple[bool, str]:
@@ -576,8 +629,8 @@ class TimelineParser:
     NAME_CHAR_MIDDLE_EN: str = r"[^\(\)]"
     NAME_CHAR_SIDE_EN: str = r"[^\(\) ]"
     NAME_CHAR_EN: str = f"(?:(?:{NAME_CHAR_SIDE_EN}{NAME_CHAR_MIDDLE_EN}*{NAME_CHAR_SIDE_EN})|{NAME_CHAR_SIDE_EN})"
-    TIER_ZH: str = "白银阶|黄金阶|棱彩阶|0|1|2"
-    TIER_EN: str = "silver|gold|prismatic|0|1|2"
+    TIER_ZH: str = "(?:白银阶|黄金阶|棱彩阶|0|1|2)"
+    TIER_EN: str = "(?:silver|gold|prismatic|0|1|2)"
     REROLL_SYMBOL_ZH: str = "（↻）"
     REROLL_SYMBOL_EN: str = r"\(↻\)"
     SELECTION_ZH: str = rf"(?:（(?P<index>\d+(?:\-\d+)?)）)?\s*(?:（(?P<source>{NAME_CHAR_ZH})）)?\s*(?:（(?P<tier>{TIER_ZH})）)?\s*(?P<rerolled>{REROLL_SYMBOL_ZH})?\s*(?P<options>.*)" #用户输入时开头可以不必带上序号；来源设置成可选是因为强化符文不一定有来源，没有来源代表自动发放的（The user input doesn't have to start with an index; source is set optional because augments don't need to have a source; an augment without a source means it's automatically provided）
@@ -585,14 +638,36 @@ class TimelineParser:
     pSelectionZH: re.Pattern[str] = re.compile(SELECTION_ZH)
     pSelectionEN: re.Pattern[str] = re.compile(SELECTION_EN)
     ##选项（Option）
-    PICKED_SYMBOL_ZH: str = "（√）"
-    PICKED_SYMBOL_EN: str = r"\(√\)"
     HYPHEN_ZH: str = "—"
     HYPHEN_EN: str = "-"
-    OPTION_ZH: str = rf"(?:{TIER_ZH}{HYPHEN_ZH})?{NAME_CHAR_ZH}\s*(?:（{_sExpression}）)?\s*(?:{REROLL_SYMBOL_ZH})?\s*(?:{PICKED_SYMBOL_ZH})?" #初步识别整个锻造器的部分（First, identify the whole anvil part）
-    OPTION_EN: str = rf"(?:{TIER_EN}{HYPHEN_EN})?{NAME_CHAR_EN}\s*(?:（{_sExpression}）)?\s*(?:{REROLL_SYMBOL_EN})?\s*(?:{PICKED_SYMBOL_EN})?"
-    OPTION_LABEL_ZH: str = rf"(?:(?P<tier>{TIER_ZH}){HYPHEN_ZH})?(?P<name>{NAME_CHAR_ZH})\s*(?:（(?P<value>{_sExpression})）)?\s*(?P<rerolled>{REROLL_SYMBOL_ZH})?\s*(?P<picked>{PICKED_SYMBOL_ZH})?"
-    OPTION_LABEL_EN: str = rf"(?:(?P<tier>{TIER_EN}){HYPHEN_EN})?(?P<name>{NAME_CHAR_EN})\s*(?:\((?P<value>{_sExpression})\))?\s*(?P<rerolled>{REROLL_SYMBOL_EN})?\s*(?P<picked>{PICKED_SYMBOL_EN})?"
+    LEVEL_ZH: str = r"(?:\d+级)" #{244fddd6cf}
+    LEVEL_EN: str = r"(?:Lv\. \d+)"
+    LEVEL_LABEL_ZH: str = r"(?:(?P<level>\d+)级)"
+    LEVEL_LABEL_EN: str = r"(?:lv\. (?P<level>\d+))" #原始字符串是首字母大写，这里不区分大小写（The original string is capitalized. Here case isn't sensitive）
+    MAXLEVEL_SYMBOL_ZH: str = "（最大）" #{06c736ad6e}
+    MAXLEVEL_SYMBOL_EN: str = r"\(max\)"
+    OPTION_NAME_ZH: str = rf"(?:{NAME_CHAR_ZH}(?:\s+{LEVEL_ZH})?\s*(?:{MAXLEVEL_SYMBOL_ZH})?)"
+    OPTION_NAME_EN: str = rf"(?:{NAME_CHAR_EN}(?:\s+{LEVEL_EN})?\s*(?:{MAXLEVEL_SYMBOL_EN})?)"
+    OPTION_NAME_LABEL_ZH: str = rf"(?:(?P<name>{NAME_CHAR_ZH})(?:\s+{LEVEL_LABEL_ZH})?\s*(?P<maxlevel>{MAXLEVEL_SYMBOL_ZH})?)" #game_ping_[augment]_default
+    OPTION_NAME_LABEL_EN: str = rf"(?:(?P<name>{NAME_CHAR_EN})(?:\s+{LEVEL_LABEL_EN})?\s*(?P<maxlevel>{MAXLEVEL_SYMBOL_EN})?)"
+    PICKED_SYMBOL_ZH: str = "（√）"
+    PICKED_SYMBOL_EN: str = r"\(√\)"
+    MUTATE_SYMBOL_ZH: str = "⇒"
+    MUTATE_SYMBOL_EN: str = "=>"
+    MUTATE_TIME_ZH: str = r"(?:（(?:(?:\d+:\d+)|\d+)）)?"
+    MUTATE_TIME_EN: str = r"(?:\((?:(?:\d+:\d+)|\d+)\))?"
+    MUTATE_TIME_LABEL_ZH: str = r"(?:（(?:(?P<time>\d+:\d+)|(?P<round>\d+))）)?"
+    MUTATE_TIME_LABEL_EN: str = r"(?:\((?:(?P<time>\d+:\d+)|(?P<round>\d+))\))?"
+    MUTATION_ZH: str = rf"\s*{MUTATE_SYMBOL_ZH}\s*{TIER_ZH}{HYPHEN_ZH}{OPTION_NAME_ZH}\s*{MUTATE_TIME_ZH}"
+    MUTATION_EN: str = rf"\s*{MUTATE_SYMBOL_EN}\s*{TIER_EN}{HYPHEN_EN}{OPTION_NAME_EN}\s*{MUTATE_TIME_EN}"
+    MUTATION_LABEL_ZH: str = rf"\s*{MUTATE_SYMBOL_ZH}\s*(?P<tier>{TIER_ZH}){HYPHEN_ZH}{OPTION_NAME_LABEL_ZH}\s*{MUTATE_TIME_LABEL_ZH}"
+    MUTATION_LABEL_EN: str = rf"\s*{MUTATE_SYMBOL_EN}\s*(?P<tier>{TIER_EN}){HYPHEN_EN}{OPTION_NAME_LABEL_EN}\s*{MUTATE_TIME_LABEL_EN}"
+    pMutationZH: re.Pattern[str] = re.compile(MUTATION_LABEL_ZH)
+    pMutationEN: re.Pattern[str] = re.compile(MUTATION_LABEL_EN)
+    OPTION_ZH: str = rf"(?:{TIER_ZH}{HYPHEN_ZH})?{OPTION_NAME_ZH}\s*(?:（{_sExpression}）)?\s*(?:{REROLL_SYMBOL_ZH})?\s*(?:{PICKED_SYMBOL_ZH}(?:{MUTATION_ZH})*)?" #初步识别整个选项的部分（First, identify the whole option part）
+    OPTION_EN: str = rf"(?:{TIER_EN}{HYPHEN_EN})?{OPTION_NAME_EN}\s*(?:（{_sExpression}）)?\s*(?:{REROLL_SYMBOL_EN})?\s*(?:{PICKED_SYMBOL_EN}(?:{MUTATION_EN})*)?"
+    OPTION_LABEL_ZH: str = rf"(?:(?P<tier>{TIER_ZH}){HYPHEN_ZH})?{OPTION_NAME_LABEL_ZH}\s*(?:（(?P<value>{_sExpression})）)?\s*(?P<rerolled>{REROLL_SYMBOL_ZH})?\s*((?P<picked>{PICKED_SYMBOL_ZH})(?P<mutation>(?:{MUTATION_ZH})*))?"
+    OPTION_LABEL_EN: str = rf"(?:(?P<tier>{TIER_EN}){HYPHEN_EN})?{OPTION_NAME_LABEL_EN}\s*(?:\((?P<value>{_sExpression})\))?\s*(?P<rerolled>{REROLL_SYMBOL_EN})?\s*((?P<picked>{PICKED_SYMBOL_EN})(?P<mutation>(?:{MUTATION_EN})*))?"
     pOptionZH: re.Pattern[str] = re.compile(OPTION_LABEL_ZH)
     pOptionEN: re.Pattern[str] = re.compile(OPTION_LABEL_EN)
     ##选项分隔（Option delimiter）
@@ -601,8 +676,6 @@ class TimelineParser:
     TRANSFORM_SYMBOL_ZH: str = "→" #在属性锻造器中仅用于两个随机碎片（In stat anvils, it's only used for Two Random Shards）
     TRANSFORM_SYMBOL_EN: str = "->"
     AND_SYMBOL: str = r"\+"
-    MUTATE_SYMBOL_ZH: str = "⇒"
-    MUTATE_SYMBOL_EN: str = "=>"
     ##取值表达式计算结果小数位数（The number of decimal places of the calculation result of a value expression）
     DECIMAL_PLACE_COUNT: int = 6
     
@@ -664,13 +737,17 @@ class TimelineParser:
         if self.locale == "zh_CN":
             self.pSelection: re.Pattern[str] = self.pSelectionZH
             self.pOption: re.Pattern[str] = self.pOptionZH
+            self.pMutation: re.Pattern[str] = self.pMutationZH
             self.separator: str = self.SEPARATOR_ZH
             self.hyphen: str = self.HYPHEN_ZH
+            self.mutate_symbol: str = self.MUTATE_SYMBOL_ZH
         else:
             self.pSelection = self.pSelectionEN
             self.pOption = self.pOptionEN
+            self.pMutation = self.pMutationEN
             self.separator = self.SEPARATOR_EN
             self.hyphen = self.HYPHEN_EN
+            self.mutate_symbol = self.MUTATE_SYMBOL_EN
     
     def set_locale(self, locale: Locale) -> None:
         '''
@@ -852,6 +929,104 @@ class TimelineParser:
         return element_name
     
     #定义词法分析方法族（Define parsing method family）
+    def parse_mutation(self, mutation_text: str, valid_tiers: set[str | int], tier_map: dict[str | int, str], valid_names: set[str], elementId_name_map: dict[str, str], line_index: int = 0, option_index_path: tuple[int, ...] = (0, )) -> tuple[int, Optional[list[Mutation]], dict[str, tuple[int, ...]]]:
+        '''
+        将突变文本加载成突变信息列表。<br>Load the mutation text as a list of `Mutation` objects.
+
+        :param mutation_text: 突变文本。<br>Mutation text.
+        
+            突变文本以突变符号（“⇒”）开头。突变后的选项由突变时机、选项位阶、标签、等级（可选）和满级标记（可选）组成。<br>A mutation text starts with the mutation symbol ("=>"). A mutated option is composed of mutation time, option tier, label, value (optional), level (optional) and max-level symbol (optional).
+            - 突变选项必须具有独特的选项位阶。<br>A mutated option must have a unique option tier.
+        :type mutation_text: str
+        :param valid_tiers: 预定义的有效位阶集合。用于检验选项文本中的位阶的合法性。<br>A pre-defined set of random elements' tiers. Used to verify the validity of the tier of the random element in the option text.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type valid_tiers: set[str | int]
+        :param tier_map: 位阶标准化字典。除了规范大小写之外，还负责将数字字符串转化成相应的位阶。<br>Tier normalization dictionary. Apart from standardizing the cases, it also transform a number string into the corresponding tier.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type tier_map: dict[str | int, str]
+        :param valid_names: 预定义的有效随机元素名称集合。用于检验选项文本中的随机元素的名称的合法性。<br>A pre-defined set of random elements' names. Used to verify the validity of the name of the random element in the option text.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type valid_names: set[str]
+        :param elementId_name_map: 从随机元素的名称到代码的映射字典。<br>A map from random elements' names to ids.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+        :type elementId_name_map: dict[str, str]
+        :param line_index: 行索引。主要用于定位异常。默认为0，表示第一行。<br>Line index. Mainly used to locate the exception. The default value is 0, which means the first line.
+        :type line_index: int
+        :param option_index_path: 选项索引路径。主要用于定位异常。默认为`(0, )`，表示第一个根选项。<br>Option index. Mainly used to locate the exception. The default value is `(0, )`, which means the first root option.
+        :type option_index_path: tuple[int, ...]
+        :return: 一个三元组。<br>A three-tuple.
+        
+            第一个元素是状态码。<br>The first element is the status code.
+            - 0: 成功加载得到突变数据。<br>Mutation data is successfully loaded.
+            - 1: 正则表达式未识别到模式。<br>The regular expression fails to match any pattern.
+            - 2: 突变选项数据存在逻辑错误。<br>A logical mistake exists in the mutated option data.
+            
+            第二个元素是一个突变选项列表。如果未从突变文本中识别到选项，则返回空对象。<br>The second element is a list of mutated `Option` objects. If no option is matched in the mutation text, then None is returned.
+            
+            第三个元素是异常结构体，存储异常类型及其出现位置。<br>The third element is the error structure, which stores the error types and their locations.
+            
+            状态码只对单次调用生效。如果需要汇总异常，请使用异常结构体。<br>Status code only applies to single call. To summarize the errors, please use the error structure.
+        :rtype: tuple[int, Optional[list[Mutation]], dict[str, tuple[int, ...]]]
+        '''
+        mutatedOptionTexts: list[str] = mutation_text.split(self.mutate_symbol)[1:]
+        mutations: list[Mutation] = []
+        error_struct: dict[str, tuple[int, ...]] = {}
+        error_location: tuple[int, ...] = (line_index, *option_index_path)
+        for i, mutation_option_text in enumerate(mutatedOptionTexts):
+            mutation_option_text: str = self.mutate_symbol + mutation_option_text
+            if (matchObj := self.pMutation.search(mutation_option_text)):
+                groups_option: dict[str, Any] = matchObj.groupdict()
+                mutation: Mutation = {"option": {"id": ""}}
+                #突变时机（Mutation time）
+                mutateTime: Optional[str] = groups_option.get("time")
+                mutateRound: Optional[str] = groups_option.get("round")
+                if mutateTime is None and mutateRound is None:
+                    error_struct["MISSING_MUTATION_TIME"] = (*error_location, i)
+                    return (2, None, error_struct)
+                else:
+                    if mutateTime is not None:
+                        mutation["time"] = mutateTime
+                    if mutateRound is not None:
+                        mutation["round"] = int(mutateRound)
+                #突变选项（Mutated option）
+                rarity: str = groups_option["tier"]
+                name: str = groups_option["name"]
+                level_str: Optional[str] = groups_option.get("level")
+                level: int = 0 if level_str is None else int(level_str)
+                isMaxLevel: bool = groups_option.get("maxlevel") is not None
+                isValidTier: bool = self.isValidElementTier(rarity, valid_tiers)
+                isValidName: bool = self.isValidElementName(name, valid_names)
+                if isValidTier and isValidName:
+                    mutatedOption: Option = {"id": ""}
+                    #选项位阶（Option tier）
+                    tier_norm: str = self.normalize_tier(rarity, tier_map)
+                    mutatedOption["tier"] = tier_norm
+                    #选项识别码（Option id）
+                    elementId: str = self.normalize_elementId(name, elementId_name_map, tier_norm)
+                    mutatedOption["id"] = elementId
+                    #等级（Level）
+                    if level != 0:
+                        mutatedOption["level"] = level
+                    #最大等级标记（Max level symbol）
+                    if isMaxLevel:
+                        mutatedOption["isMaxLevel"] = True
+                    #形成结果（Form the result）
+                    mutation["option"] = mutatedOption
+                    mutations.append(mutation)
+                else:
+                    if not isValidTier:
+                        error_struct["INVALID_TIER"] = (*error_location, i)
+                    if not isValidName:
+                        error_struct["INVALID_NAME"] = (*error_location, i)
+                    return (2, None, error_struct)
+            else:
+                error_struct["MUTATION_NOT_MATCHED"] = (*error_location, i)
+        return (0, mutations, error_struct)
+    
     def parse_option(self, option_text: str, valid_tiers: set[str | int], tier_map: dict[str | int, str], valid_names: set[str], elementId_name_map: dict[str, str], parent_tier: Optional[str], line_index: int = 0, option_index_path: tuple[int, ...] = (0, )) -> tuple[int, Optional[Option], dict[str, tuple[int, ...]]]:
         '''
         将一个选项的时间轴文本加载成选项对象。<br>Load the timeline text of an option into an `Option` object.
@@ -859,15 +1034,19 @@ class TimelineParser:
         :param option_text: 选项文本。<br>Option text.
         
             一个独立的选项由以下部分组成：<br>A unique option is composed of the following parts:
-            - （可选）选项位阶：当某个选项的位阶和整个选择界面的位阶不同，例如海克斯大乱斗的金色刷新和命令行乐队；或者一个选项质变后的子选项和该选项的位阶不同，如质变：棱彩阶由黄金阶质变为棱彩阶，则可以指定此选项位阶。需要注意，如果重随后的选项或质变出来的选项的位阶和原来位阶不同，但是根据其名称可以唯一确定位阶，则用户也可以不指定该选项位阶。<br>(Optional) Option tier: When the tier of an option is different from that of the whole selection screen, e.g. golden reroll and Command Line band in ARAM: Mayhem, or the tier of a transmuted sub-option is different from that of the original option, e.g. Transmute: Prismatic transforms the tier from Gold to Prismatic, then users can specify this option tier. Note that if the tier of an rerolled option or a transmuted option is different from the original tier, but it can be inferred from the option's name, then users may skip specifying its tier as well.
+            - （可选）选项位阶：当某个选项的位阶和整个选择界面的位阶不同，例如海克斯大乱斗的金色刷新和命令行乐队；或者一个选项质变后的子选项和该选项的位阶不同，如质变：棱彩阶由黄金阶质变为棱彩阶，则可以指定此选项位阶。<br>(Optional) Option tier: When the tier of an option is different from that of the whole selection screen, e.g. golden reroll and Command Line band in ARAM: Mayhem, or the tier of a transmuted sub-option is different from that of the original option, e.g. Transmute: Prismatic transforms the tier from Gold to Prismatic, then users can specify this option tier.
             - 标签：元素名称或代码。一个合法的标签应当存在于事先规定的可用标签集合中。<br>Label: An element's name or id. A valid label should be contained in a previously defined set of available labels.
+            - （可选）等级：适用于26.09版本及以后的斗魂竞技场的强化符文。<br>(Optional) Level: Applies to augments in Arena after and including Patch 26.09.
+            - （可选）满级标记：适用于26.09版本及以后的斗魂竞技场的强化符文。<br>(Optional) Max-level symbol: Applies to augments in Arena after and including Patch 26.09.
             - （可选）取值：适用于26.09版本之前的斗魂竞技场的属性锻造器、碎片增幅碎片和关爱包裹。<br>(Optional) Value: Applies to stat anvils before Patch 26.09, Shardholder Value Shard and Care Package.
-            - （可选）选择标记。用“（√）”表示。<br>(Optional) Pick symbol, represented by "(√)".
+            - （可选）重随标记：适用于26.09版本及以后的斗魂竞技场和海克斯大乱斗的强化符文。<br>(Optional) Reroll symbol: Applies to augments in Arena and ARAM: Mayhem after and including Patch 26.09.
+            - （可选）已选择标记。用“（√）”表示。<br>(Optional) Picked symbol, represented by "(√)".
             
             示例（Example）：
             - “力量碎片”<br>"Mighty Shard"
             - “两个随机碎片（200）（√）”<br>"Two Random Shards (200) (√)"
             - “棱彩阶—秘术冲拳”<br>"Prismatic - Mystic Punch"
+            - “魔法转物理 2级（最大）”<br>"EscAPADe Lv. 2 (Max)"
         :type option_text: str
         :param valid_tiers: 预定义的有效位阶集合。用于检验选项文本中的位阶的合法性。<br>A pre-defined set of random elements' tiers. Used to verify the validity of the tier of the random element in the option text.
         
@@ -924,8 +1103,12 @@ class TimelineParser:
                 except:
                     error_struct["INVALID_VALUE_EXPRESSION"] = error_location
                     return (2, None, error_struct)
+            level_str: Optional[str] = groups_option.get("level")
+            level: int = 0 if level_str is None else int(level_str)
+            isMaxLevel: bool = groups_option.get("maxlevel") is not None
             rerolled: bool = groups_option.get("rerolled") is not None #选项是否被重随。适用于斗魂竞技场V4及以后和海克斯大乱斗（Whether the option is rerolled. Applies to Arena after and including V4 and ARAM: Mayhem）
             picked: bool = groups_option.get("picked") is not None #选项是否被选择（Whether the option is picked）
+            mutation: Optional[str] = groups_option.get("mutation")
             isValidTier: bool = rarity is None or self.isValidElementTier(rarity, valid_tiers)
             isValidName: bool = self.isValidElementName(name, valid_names)
             if isValidTier and isValidName:
@@ -943,15 +1126,28 @@ class TimelineParser:
                 #选项识别码（Option id）
                 elementId: str = self.normalize_elementId(name, elementId_name_map, tier_norm)
                 option["id"] = elementId
+                #取值（Value）
+                if value != 0:
+                    option["value"] = value
+                #等级（Level）
+                if level != 0:
+                    option["level"] = level
+                #最大等级标记（Max level symbol）
+                if isMaxLevel:
+                    option["isMaxLevel"] = True
                 #重随状态（Rerolled status）
                 if rerolled:
                     option["rerolled"] = True
                 #已选择状态（Picked status）
                 if picked:
                     option["picked"] = True
-                #取值（Value）
-                if value != 0:
-                    option["value"] = value
+                #突变文本（Mutation text）
+                if mutation is not None:
+                    status, mutations, error = self.parse_mutation(mutation, valid_tiers, tier_map, valid_names, elementId_name_map, line_index = line_index, option_index_path = option_index_path)
+                    if mutations is None:
+                        return (status, None, error)
+                    elif len(mutations) > 0:
+                        option["mutation"] = mutations
                 #返回结果（Return the result）
                 return (0, option, error_struct)
             else:
@@ -1020,7 +1216,7 @@ class TimelineParser:
         :rtype: tuple[int, Optional[Option], dict[str, tuple[int, ...]]]
         '''
         #参数预处理（Parameter preprocessing）
-        option_text = option_text.lower().strip().replace("->", "→").replace("=>", "⇒") #将占用两个字符的英文质变符号和突变符号替换为一个字符，以简化后续讨论（Replace the transmutation symbol and the mutation symbol that take up two characters with one character to simplify subsequent discussion）
+        option_text = option_text.lower().strip().replace("->", "→") #将占用两个字符的英文质变符号替换为一个字符，以简化后续讨论（Replace the transmutation symbol that takes up two characters with one character to simplify subsequent discussion）
         #定义一些正则表达式，用于区分作为正文的一部分的括号和作为关系符号的括号（Define some regular expressions to distinguish parentheses as a part of the content from those as relation symbols）
         pNumberZH: re.Pattern[str] = re.compile(rf"（\s*{self._sExpression}\s*）")
         pNumberEN: re.Pattern[str] = re.compile(rf"\(\s*{self._sExpression}\s*\)")
@@ -1031,7 +1227,13 @@ class TimelineParser:
         pRerollSymbolZH: re.Pattern[str] = re.compile(self.REROLL_SYMBOL_ZH)
         pRerollSymbolEN: re.Pattern[str] = re.compile(self.REROLL_SYMBOL_EN)
         pRerollSymbol: re.Pattern[str] = pRerollSymbolZH if self.locale == "zh_CN" else pRerollSymbolEN
-        content_bracket_patterns: list[re.Pattern[str]] = [pNumber, pPickedSymbol, pRerollSymbol] #被这些正则表达式识别到的括号一律属于选项的正文部分（Any parenthesis identified by any of these regular expressions is treated as a part of the option's content）
+        pMaxLevelSymbolZH: re.Pattern[str] = re.compile(self.MAXLEVEL_SYMBOL_ZH)
+        pMaxLevelSymbolEN: re.Pattern[str] = re.compile(self.MAXLEVEL_SYMBOL_EN)
+        pMaxLevelSymbol: re.Pattern[str] = pMaxLevelSymbolZH if self.locale == "zh_CN" else pMaxLevelSymbolEN
+        pMutateTimeZH: re.Pattern[str] = re.compile(self.MUTATE_TIME_ZH)
+        pMutateTimeEN: re.Pattern[str] = re.compile(self.MUTATE_TIME_EN)
+        pMutateTime: re.Pattern[str] = pMutateTimeZH if self.locale == "zh_CN" else pMutateTimeEN
+        content_bracket_patterns: list[re.Pattern[str]] = [pNumber, pPickedSymbol, pRerollSymbol, pMaxLevelSymbol, pMutateTime] #被这些正则表达式识别到的括号一律属于选项的正文部分（Any parenthesis identified by any of these regular expressions is treated as a part of the option's content）
         #定义一些函数，判断括号是不是作为选项的正文的一部分（Define some function to judge whether a parenthesis is a part of the option's content）
         def isContent_leftBracket(index: int) -> bool:
             '''
@@ -1270,6 +1472,45 @@ class TimelineParser:
             return (4, None, error_struct)
     
     #定义导出方法族（Define export method family）
+    def export_mutation(self, mutation: Mutation, tier_map: dict[str, str | int], elementName_id_map: dict[str, str]) -> str:
+        '''
+        将一段突变信息导出为时间轴文本。<br>Export a piece of mutation data as timeline text.
+        
+        这个方法与`parse_mutation`方法互为逆运算。<br>This method is the inverse operation of `parse_option` method.
+        
+        :param mutation: 突变信息。<br>A `Mutation` object.
+        
+            一个突变对象包括时间或回合字段，还有选项字段。选项字段的值是一个只有位阶、识别码、等级、最大等级标志和取值等字段的选项对象。<br>A `Mutation` object contains "time" or "round" field and an "option" field. The value of the "option" field is an `Option` object with only "tier", "id", "level", "isMaxLevel" and "value" fields.
+        :type mutation: Mutation
+        :param tier_map: 位阶还原字典。<br>Tier restoration dictionary.
+        
+            在指定`useInternalName`属性为真时，如果用户需要返回位阶字符串，用户可以提供一个键值完全相同的字典。<br>When the `useInternalName` attribute is set to True, if the user needs to return the tier string, the user can provide a dictionary with identical keys and values.
+        :type tier_map: dict[str, str | int]
+        :param elementName_id_map: 从随机元素的代码到名称的映射字典。<br>A map from random elements' ids to names.
+        
+            注意，该参数应根据语言以及是否使用内部名称进行动态调整。<br>Note that this parameter should be adjusted dynamically according to the language and whether internal names are used.
+            
+            在指定`useInternalName`属性为真时，用户可以提供一个键值完全相同的字典。<br>When the `useInternalName` attribute is set to True, the user can provide a dictionary with identical keys and values.
+        :type elementName_id_map: dict[str, str]
+        :return: 一次突变的时间轴文本。<br>The timeline text of one mutation.
+        :rtype: str
+        '''
+        #突变符号（Mutation symbol）
+        mutate_symbol: str = self.MUTATE_SYMBOL_ZH if self.locale == "zh_CN" else f" {self.MUTATE_SYMBOL_EN} "
+        #突变时机（Mutation time）
+        if "round" in mutation:
+            mutation_time: int | str = mutation["round"]
+        elif "time" in mutation:
+            mutation_time = mutation["time"]
+        else: #在本程序的语境下不可能执行此分支（Under this program's context, this branch can't be executed）
+            raise TypeError("Mutation object should have either a round field or a time field.")
+        time_str: str = f"（{mutation_time}）" if self.locale == "zh_CN" else f" ({mutation_time})"
+        #选项（Option）
+        option_str: str = self.export_option(mutation["option"], tier_map, elementName_id_map)
+        #汇总（Summary）
+        mutation_text: str = f"{mutate_symbol}{option_str}{time_str}"
+        return mutation_text
+    
     def export_option(self, option: Option, tier_map: dict[str, str | int], elementName_id_map: dict[str, str]) -> str:
         '''
         将一个独立选项导出为时间轴文本。<br>Export an individual option as timeline text.
@@ -1308,8 +1549,15 @@ class TimelineParser:
         #已选择标记（Picked symbol）
         option_picked: bool = option.get("picked", False)
         option_picked_str: str = "" if not option_picked else "（√）" if self.locale == "zh_CN" else " (√)"
+        #突变（Mutation）
+        mutations: Optional[list[Mutation]] = option.get("mutation")
+        mutations_text: str = ""
+        if mutations is not None:
+            for mutation in mutations:
+                mutation_text: str = self.export_mutation(mutation, tier_map, elementName_id_map)
+                mutations_text += mutation_text
         #汇总（Summary）
-        option_text: str = f"{option_tier_str}{option_name}{option_value_str}{option_rerolled_str}{option_picked_str}"
+        option_text: str = f"{option_tier_str}{option_name}{option_value_str}{option_rerolled_str}{option_picked_str}{mutations_text}"
         return option_text
     
     def export_option_tree(self, option: Option, tier_map: dict[str, str | int], elementName_id_map: dict[str, str]) -> str:
@@ -2257,8 +2505,13 @@ class StatAnvilSequence(LoLRandomElementSequence):
             )
             if selections_tmp is None:
                 for (errorCode, location) in error.items():
+                    #来自加载突变文本方法（From `parse_mutation` method）
+                    if errorCode == "MISSING_MUTATION_TIME":
+                        print("突变时机缺失。\nMutation time is missing.")
+                    elif errorCode == "MUTATION_NOT_MATCHED":
+                        print("未识别到突变文本。请检查语法。\nMutation text not identified. Please check the syntax.")
                     #来自加载选项方法（From `parse_option` method）
-                    if errorCode == "NOTGIVEN_OPTION_TIER":
+                    elif errorCode == "NOTGIVEN_OPTION_TIER":
                         print("选项位阶和变体位阶同时为空。\nBoth option tier and variant tier are None.")
                     elif errorCode == "INVALID_TIER":
                         print("选项位阶不正确。\nIncorrect option tier.")
