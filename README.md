@@ -21,6 +21,12 @@ This repository is mainly used to **count** random elements in special modes of 
 ```text
 Sequence operation
 ├── 0: Exit the program
+├── -2: Copy special symbols
+│   ├── 0: Return to the last layer
+│   ├── 1: Reroll symbol
+│   ├── 2: Picked symbol
+│   ├── 3: Transmutation symbol
+│   └── 4: Mutation symbol
 ├── -1: Settings
 │   ├── 0: Return to the last layer
 │   ├── 1: Switch random element type

@@ -3475,6 +3475,30 @@ class SequenceCLI:
         else:
             print("程序在统计随机元素的数量时只会统计卡面上直接出现的选项，而不会对选项转变后的结果进行计数。\nThe program will only count the options that directly appear on the card when counting the number of random elements, and won't count the transformation result of the option on the card.")
     
+    def copy_special_characters(self) -> None:
+        '''
+        将时间轴文本中的特殊字符复制到剪贴板。<br>Copy the special characters in timeline text into clipboard.
+        '''
+        symbolset: dict[int, dict[str, str]] = {
+            1: {"symbol": "↻", "desc_zh": "重随符号", "desc_en": "reroll symbol"},
+            2: {"symbol": "√", "desc_zh": "选择符号", "desc_en": "pick symbol"},
+            3: {"symbol": "→", "desc_zh": "质变符号", "desc_en": "transmutation symbol"},
+            4: {"symbol": "⇒", "desc_zh": "突变符号", "desc_en": "mutation symbol"}
+        }
+        print("选择您想要复制的符号：\nSelect a symbol to copy:\n0\t返回上一层（Return to the last step）\n" + "\n".join(list(map(lambda x: "%d\t%s\t%s（%s）" %(x, symbolset[x]["symbol"], symbolset[x]["desc_zh"], symbolset[x]["desc_en"]), symbolset))))
+        while True:
+            option: str = input()
+            if option == "":
+                continue
+            elif option[0] == "0":
+                break
+            else:
+                if option.isdigit() and int(option[0]) in symbolset:
+                    pyperclip.copy(symbolset[int(option[0])]["symbol"])
+                    print("%s已复制到剪贴板。\n%s has been copied to clipboard." %(symbolset[int(option[0])]["desc_zh"], symbolset[int(option[0])]["desc_en"].capitalize()))
+                else:
+                    print("您的输入有误！请重新输入。\nERROR input! Please try again.")
+    
     def set_elementType(self) -> bool:
         '''
         设置随机元素类型。<br>Set the random element type.
@@ -4018,13 +4042,15 @@ class SequenceCLI:
         '''
         时间序列操作的主函数。<br>The main function for sequence operations.
         '''
-        print("请选择一个操作：\nPlease select an operation:\n-1\t设置（Settings）\n0\t退出程序（Exit the program）\n1\t添加选择行为（Add selections）\n%s2\t回退选择行为（Revert selections）\n3\t导出选择行为（Export selections）\n%s4\t重置序列（Reset sequence）\n5\t输出当前设置（Output current settings）" %("!" if self.sequence.selection_count == 0 else "", "!" if self.sequence.selection_count == 0 else ""))
+        print("请选择一个操作：\nPlease select an operation:\n-2\t复制特殊符号（Copy special symbols）\n-1\t设置（Settings）\n0\t退出程序（Exit the program）\n1\t添加选择行为（Add selections）\n%s2\t回退选择行为（Revert selections）\n3\t导出选择行为（Export selections）\n%s4\t重置序列（Reset sequence）\n5\t输出当前设置（Output current settings）" %("!" if self.sequence.selection_count == 0 else "", "!" if self.sequence.selection_count == 0 else ""))
         while True:
             operation: str = input()
             if operation == "":
                 continue
             elif operation[0] == "0":
                 break
+            elif operation == "-2":
+                self.copy_special_characters()
             elif operation == "-1":
                 self.settings_main()
             elif operation[0] == "1":
@@ -4040,7 +4066,7 @@ class SequenceCLI:
             else:
                 print("您的输入有误！请重新输入。\nERROR input! Please try again.")
                 continue
-            print("请选择一个操作：\nPlease select an operation:\n-1\t设置（Settings）\n0\t退出程序（Exit the program）\n1\t添加选择行为（Add selections）\n%s2\t回退选择行为（Revert selections）\n3\t导出选择行为（Export selections）\n%s4\t重置序列（Reset sequence）\n5\t输出当前设置（Output current settings）" %("!" if self.sequence.selection_count == 0 else "", "!" if self.sequence.selection_count == 0 else ""))
+            print("请选择一个操作：\nPlease select an operation:\n-2\t复制特殊符号（Copy special symbols）\n-1\t设置（Settings）\n0\t退出程序（Exit the program）\n1\t添加选择行为（Add selections）\n%s2\t回退选择行为（Revert selections）\n3\t导出选择行为（Export selections）\n%s4\t重置序列（Reset sequence）\n5\t输出当前设置（Output current settings）" %("!" if self.sequence.selection_count == 0 else "", "!" if self.sequence.selection_count == 0 else ""))
 
 def main() -> None:
     '''
