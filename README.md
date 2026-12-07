@@ -134,6 +134,11 @@ Next, I'll further illustrate how to write each part using several examples.
                 - Braces ("{" and "}") and brackets ("[" and "]") are **forced** to take the place of parentheses.
                 - Multiply sign ("×") is allowed to take the place of Asterisk ("*").
                 - Divide sign ("÷") is allowed to take the place of Slash ("/").
+        - Only <ins>stat anvils</ins> have values. The default value of a stat anvil is <ins>1</ins>, which can be omitted. The default value of other kind of random elements is 0.
+        - The value of a common stat anvil equals <ins>the ratio of the current value to the minimum value</ins>. **Applies to Arena V3.**
+            - This value doesn't represent the actual stat granted. To calculate the actual stat granted, users need to multiply the ratio with the corresponding base value, which may vary by game version.
+        - The value of a Shardholder Value Shard is <ins>100 times of the bonus effectiveness</ins>.
+        - The value of a Care Package is <ins>the amount of gold supplied</ins>.
 8. [Option tier] "(5-2) (Default) Gold - Oathsworn, Gold - Vulnerability (↻) (√), Prismatic - Stuck in Here with Me" ([1k AD Katarina Tearing the Game with Slow and Steady and Vulnerability! 138 Shardholder! Absolute Stat of the New Arena!](https://youtu.be/04IR9eioFqM?si=fjnGgFzTjdNLWv0H&t=19289)):
     - This selection screen doesn't have a tier. Each option has its own <ins>option tier</ins>: "Gold - " and "Prismatic - " are <ins>option tier text</ins> instances. "Gold" and "Prismatic" are <ins>option tier</ins> instances.
 9. [Transmutation] "(3-2) (Default) (Prismatic) Clown College, Transmute: Chaos (↻) (√) -> (Prismatic - Dual Wield + Gold - Lightning Strike), Back to Basics" ([Dual Wield + Lightning Strike from Transmute: Chaos! Blood of Wuju! 10AS Guaranteed!](https://youtu.be/i1bmdRqvA24?si=DnWq2-371MLmdWXv&t=6521)):
