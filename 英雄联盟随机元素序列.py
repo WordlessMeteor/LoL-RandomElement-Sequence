@@ -1969,11 +1969,12 @@ class LoLRandomElementSequence:
         ##类型（Type）
         unidentified_elementTypes: list[str] = []
         for option in selection["selections"]:
-            option_tier: str | int = selection.get("tier", option.get("tier", ""))
-            if isinstance(option_tier, int):
-                option_tier = cls.TIER_MAP[option_tier] #因为前面对位阶做过检验了，所以这里不需要担心键不存在的问题（Because the tier has been verified, there's no need to worry about the KeyError）
-            if not option["id"].lower() in set(map(lambda x: x.lower(), cls.VALID_TYPES[option_tier])):
-                unidentified_elementTypes.append(option["id"])
+            for path, node in OptionTreeUtils.preorder_traverse(option):
+                node_tier: str = OptionTreeUtils.get_tier(option, path, selection_tier = selection.get("tier"))
+                if isinstance(node_tier, int):
+                    node_tier = cls.TIER_MAP[node_tier] #因为前面对位阶做过检验了，所以这里不需要担心键不存在的问题（Because the tier has been verified, there's no need to worry about the KeyError）
+                if not option["id"].lower() in set(map(lambda x: x.lower(), cls.VALID_TYPES[node_tier])):
+                    unidentified_elementTypes.append(option["id"])
         if len(unidentified_elementTypes) > 0:
             message = "以下选项不存在：\nOptions not found:\n" + str(unidentified_elementTypes).replace("'", '"')
             return (False, message)
