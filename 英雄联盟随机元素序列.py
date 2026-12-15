@@ -2118,10 +2118,11 @@ class LoLRandomElementSequence:
                     if option_selected:
                         option_counter_supply["selectCount"] += 1
                         option_counter_effective["selectCount"] += 1
-                        for leaf_path, leaf_option in OptionTreeUtils.leaf_traverse(option):
-                            leaf_tier: str = OptionTreeUtils.get_tier(option, leaf_path, tier)
-                            self.counter_effective[leaf_tier][leaf_option["id"]]["selectCount"] += 1
-                            self.counter_effective[leaf_tier][leaf_option["id"]]["value"] = leaf_option.get("value", 0)
+                        if "derivation" in option: #不加这个条件会导致没有质变字段的选项会被加两次，因为它既是根结点也是叶结点（Without this condition, an option without "derivation" field will be added twice, for that option is counted as both a root node and a leaf node）
+                            for leaf_path, leaf_option in OptionTreeUtils.leaf_traverse(option):
+                                leaf_tier: str = OptionTreeUtils.get_tier(option, leaf_path, tier)
+                                self.counter_effective[leaf_tier][leaf_option["id"]]["selectCount"] += 1
+                                self.counter_effective[leaf_tier][leaf_option["id"]]["value"] = leaf_option.get("value", 0)
             # if action == "reroll" and option_rerolled: #计数器仍统计对升级强化符文的重随（The counter still count the rerolls of augments to level up）
             #     option_counter_supply["reroll"] -= 1
             #     option_counter_effective["reroll"] -= 1
