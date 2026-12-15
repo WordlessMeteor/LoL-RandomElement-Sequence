@@ -2923,7 +2923,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
                         anvilType_selected: tuple[Optional[str], str] = (leaf_tier, leaf_option["id"])
                         anvilTypes_selected.append(anvilType_selected)
                     break #这要求最多只有一个属性锻造器被选择（This requires at most one stat anvil is selected）
-            anvilTypes_supplied = tuple(map(lambda x: (current_selection.get("tier") or x.get("tier"), x["id"]), current_selection["selections"])) #注意：这个列表的长度不一定是3（Note that the length of this list isn't necessarily 3）
+            anvilTypes_supplied = tuple(map(lambda x: (x.get("tier") or current_selection.get("tier"), x["id"]), current_selection["selections"])) #注意：这个列表的长度不一定是3（Note that the length of this list isn't necessarily 3）
         #构建文本（Construct the text and the run length array）
         ##标题和表头（Title and header）
         title_line: str = "<b>              属性锻造器数量统计表"
