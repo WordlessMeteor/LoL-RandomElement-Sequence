@@ -853,14 +853,14 @@ class TimelineParser:
     PICKED_SYMBOL_EN: str = r"\(√\)"
     MUTATE_SYMBOL_ZH: str = "⇒"
     MUTATE_SYMBOL_EN: str = "=>"
-    MUTATE_TIME_ZH: str = r"(?:（(?:(?:\d+:\d+)|\d+)）)?"
-    MUTATE_TIME_EN: str = r"(?:\((?:(?:\d+:\d+)|\d+)\))?"
+    MUTATE_TIME_ZH: str = r"(?:（(?:(?:\d+:\d+)|\d+)）)"
+    MUTATE_TIME_EN: str = r"(?:\((?:(?:\d+:\d+)|\d+)\))"
     MUTATE_TIME_LABEL_ZH: str = r"(?:（(?:(?P<time>\d+:\d+)|(?P<round>\d+))）)?"
     MUTATE_TIME_LABEL_EN: str = r"(?:\((?:(?P<time>\d+:\d+)|(?P<round>\d+))\))?"
-    MUTATION_ZH: str = rf"\s*{MUTATE_SYMBOL_ZH}\s*{TIER_ZH}{HYPHEN_ZH}{OPTION_NAME_ZH}\s*{MUTATE_TIME_ZH}"
-    MUTATION_EN: str = rf"\s*{MUTATE_SYMBOL_EN}\s*{TIER_EN}{HYPHEN_EN}{OPTION_NAME_EN}\s*{MUTATE_TIME_EN}"
-    MUTATION_LABEL_ZH: str = rf"\s*{MUTATE_SYMBOL_ZH}\s*(?P<tier>{TIER_ZH}){HYPHEN_ZH}{OPTION_NAME_LABEL_ZH}\s*{MUTATE_TIME_LABEL_ZH}"
-    MUTATION_LABEL_EN: str = rf"\s*{MUTATE_SYMBOL_EN}\s*(?P<tier>{TIER_EN}){HYPHEN_EN}{OPTION_NAME_LABEL_EN}\s*{MUTATE_TIME_LABEL_EN}"
+    MUTATION_ZH: str = rf"\s*{MUTATE_SYMBOL_ZH}\s*{TIER_ZH}{HYPHEN_ZH}{OPTION_NAME_ZH}\s*(?:{MUTATE_TIME_ZH})?"
+    MUTATION_EN: str = rf"\s*{MUTATE_SYMBOL_EN}\s*{TIER_EN}{HYPHEN_EN}{OPTION_NAME_EN}\s*(?:{MUTATE_TIME_EN})?"
+    MUTATION_LABEL_ZH: str = rf"\s*{MUTATE_SYMBOL_ZH}\s*(?P<tier>{TIER_ZH}){HYPHEN_ZH}{OPTION_NAME_LABEL_ZH}\s*(?:{MUTATE_TIME_LABEL_ZH})?"
+    MUTATION_LABEL_EN: str = rf"\s*{MUTATE_SYMBOL_EN}\s*(?P<tier>{TIER_EN}){HYPHEN_EN}{OPTION_NAME_LABEL_EN}\s*(?:{MUTATE_TIME_LABEL_EN})?"
     pMutationZH: re.Pattern[str] = re.compile(MUTATION_LABEL_ZH)
     pMutationEN: re.Pattern[str] = re.compile(MUTATION_LABEL_EN)
     OPTION_ZH: str = rf"(?:{TIER_ZH}{HYPHEN_ZH})?{OPTION_NAME_ZH}\s*(?:（{_sExpression}）)?\s*(?:{REROLL_SYMBOL_ZH})?\s*(?:{PICKED_SYMBOL_ZH}(?:{MUTATION_ZH})*)?" #初步识别整个选项的部分（First, identify the whole option part）
