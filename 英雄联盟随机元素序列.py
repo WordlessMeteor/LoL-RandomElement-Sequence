@@ -1868,6 +1868,8 @@ class LoLRandomElementSequence:
         
         目前支持的随机元素包括强化符文、装备锻造器和属性锻造器。<br>Currently supported random elements include augments, item anvils and stat anvils.
         '''
+        self.counter_tier: dict[Optional[str], int] = {} #位阶计数器。中间变量，存储各位阶的选择界面出现的次数（Tier counter. An intermediate variable that stores the number of times that selection screens of each tier have appeared）
+        self.sequence_tier: list[dict[Optional[str], int]] = [] #位阶序列。随着程序运行，存储各个时刻下的`self.counter_tier`（Tier sequence, which stores `self.counter_tier` at each point in time as the program runs）
         self.counter_supply: dict[str, dict[str, dict[str, int | float]]] = {} #卡面随机元素计数器。中间变量，存储特定时刻的卡面上看到的随机元素的数量和取值，不考虑质变结果。结构是位阶—名称—统计指标—统计值（Card-face random element counter. An intermediate variable that stores random element count at specific time visible on the cards, excluding transmutation results. The structure is tier - name - statistical indicator - statistics）
         self.sequence_supply: list[dict[str, dict[str, dict[str, int | float]]]] = [] #卡面随机元素时间序列。随着程序运行，存储各个时刻下的`self.counter_supply`（Card-face random element sequence, which stores `self.counter_supply` at each point in time as the program runs）
         self.counter_effective: dict[str, dict[str, dict[str, int | float]]] = {} #结算随机元素计数器。中间变量，存储特定时刻实际获得的随机元素的数量和取值，考虑质变结果。结构同上（Settlement random element counter. An intermediate variable that stores random element count actually obtained at specific time, considering transmutation results. The structure is the same as above
@@ -1920,6 +1922,7 @@ class LoLRandomElementSequence:
         
         不应在基类中调用此方法。<br>Shouldn't call this method in the base class.
         '''
+        self.sequence_tier.append(copy.deepcopy(self.counter_tier))
         self.sequence_supply.append(copy.deepcopy(self.counter_supply))
         self.sequence_effective.append(copy.deepcopy(self.counter_effective))
     
@@ -2091,8 +2094,12 @@ class LoLRandomElementSequence:
         #标准化选择数据（Normalize the selection data）
         selection_norm: Selection = copy.deepcopy(selection)
         if "tier" in selection: #标准化选择界面位阶（Normalize the selection screen's tier）
-            selection_norm["tier"] = self.normalize_tier(selection["tier"])
+            selection_tier = selection_norm["tier"] = self.normalize_tier(selection["tier"])
+        else:
+            selection_tier: Optional[str] = None
         #递增（Increment）
+        if action == "supply":
+            self.counter_tier[selection_tier] += 1
         for i, option in enumerate(selection["selections"]):
             rarity: int | str = option.get("tier", selection.get("tier", ""))
             tier: str = self.normalize_tier(rarity)
@@ -2171,6 +2178,9 @@ class LoLRandomElementSequence:
         #准备一些标志（Prepare some flags）
         action: str = self.latest_selection["action"]
         #递减（Decrement）
+        selection_tier: Optional[str] = self.latest_selection.get("tier")
+        if action == "supply":
+            self.counter_tier[selection_tier] -= 1
         for option in self.latest_selection["selections"]:
             tier: str = self.latest_selection.get("tier", option.get("tier", "")) #存储在内存中的位阶一定是字符串类型（The tier stored in memory must be a string）
             elementId: str = option["id"]
@@ -2203,9 +2213,11 @@ class LoLRandomElementSequence:
         #后处理（Post processing）
         self.selections.pop(-1)
         self.latest_selection = {"action": "", "tier": "", "selections": [], "rerolled": False, "reroll": 0, "source": ""} if self.selection_count == 0 else self.selections[-1]
+        self.sequence_tier.pop(-1)
         self.sequence_supply.pop(-1)
         self.sequence_effective.pop(-1)
-        # self.counter_supply = copy.deepcopy(self.sequence_supply[-1]) #为了便于追踪同一内存地址，这里没有使用此简化代码，而是手动实现递增的逆运算（For the convenience of tracing the same memory address, here this simplified code isn't used. Instead, a reserve operation is implemented manually above）
+        # self.counter_tier = copy.deepcopy(self.sequence_tier[-1]) #为了便于追踪同一内存地址，这里没有使用此简化代码，而是手动实现递增的逆运算（For the convenience of tracing the same memory address, here this simplified code isn't used. Instead, a reserve operation is implemented manually above）
+        # self.counter_supply = copy.deepcopy(self.sequence_supply[-1])
         # self.counter_effective = copy.deepcopy(self.sequence_effective[-1])
     
     def restore(self, index: int = -2) -> None:
@@ -2238,6 +2250,8 @@ class LoLRandomElementSequence:
         
         不应在基类中调用此方法。<br>Shouldn't call this method in the base class.
         '''
+        for tier in self.counter_tier:
+            self.counter_tier[tier] = 0
         for countDict in self.counter_supply.values():
             for elementType in countDict:
                 countDict[elementType]["supplyCount"] = 0
@@ -2248,6 +2262,7 @@ class LoLRandomElementSequence:
                 countDict[elementType]["supplyCount"] = 0
                 countDict[elementType]["selectCount"] = 0
                 countDict[elementType]["value"] = 0
+        self.sequence_tier.clear()
         self.sequence_supply.clear()
         self.sequence_effective.clear()
         self.snapshot()
@@ -2384,7 +2399,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
     VALID_SILVER_TYPES: list[str] = ["AH", "AD", "AP", "Hybrid2", "AM", "MR", "Hybrid3", "HP", "AS", "Hybrid1", "CSC", "LTH", "MRPF", "Random"]
     VALID_GOLD_TYPES: list[str] = ["AH", "AD", "AP", "Hybrid2", "AM", "MR", "Hybrid3", "HP", "AS", "Hybrid1", "CSC", "LTH", "MRPF", "Random", "ShardBladeAnvils"]
     VALID_PRISMATIC_TYPES: list[str] = ["MS", "HPSZ", "CSD", "OMV", "TNC", "HSP", "AMP", "MRPP", "Gold", "GoldRoundLoss", "Pristine", "UpgradeShards"]
-    VALID_TYPES: dict[str | int, list[str]] = {"Silver": VALID_SILVER_TYPES, "Gold": VALID_GOLD_TYPES, "Prismatic": VALID_PRISMATIC_TYPES} #之所以设置成列表而不是集合，是为了保证输出排版时的有序性（The reason why each value is a list instead of a set is to ensure the output is organized）
+    VALID_TYPES: dict[str, list[str]] = {"Silver": VALID_SILVER_TYPES, "Gold": VALID_GOLD_TYPES, "Prismatic": VALID_PRISMATIC_TYPES} #之所以设置成列表而不是集合，是为了保证输出排版时的有序性（The reason why each value is a list instead of a set is to ensure the output is organized）
     VALID_SOURCES: list[str] = [".", "Items/6032", "Items/220008", "Items/220009", "Items/220010", "Items/220011", "Maps/Shipping/Map30/AugmentTags/PrismaticEgg", "Maps/Shipping/Map30/AugmentTags/Stats", "Maps/Shipping/Map30/AugmentTags/StatsOnStats", "Maps/Shipping/Map30/AugmentTags/StatsOnStatsOnStats", "Maps/Shipping/Map30/AugmentTags/CraftingPrisStatAnvil", "Maps/Shipping/Map30/AugmentTags/GainStatAnvil", "Maps/Shipping/Map30/AugmentTags/GoHAbstainFromPower", "Maps/Shipping/Map30/AugmentTags/GoHCravingForPower", "Maps/Shipping/Map30/AugmentTags/GoHCompulsionForPower", "Maps/ModeSpecificData/Augments/DustToDiamonds", "Maps/ModeSpecificData/Augments/ARAM_StatsOnStatsOnStats", "Maps/ModeSpecificData/Augments/ARAM_StatsOnStats", "Maps/ModeSpecificData/Augments/ARAM_Stats", "{d8f6a848}", "Maps/Shipping/Map30/GuestOfHonor/Draven", "Maps/Shipping/Map30/GuestOfHonor/Swain", "Maps/Shipping/Map30/GuestOfHonor/Atakhan", "Maps/Shipping/Map30/GuestOfHonor/Fiddlesticks", "Maps/Shipping/Map30/GuestOfHonor/Kayle", "Maps/Shipping/Map30/GuestOfHonor/Locke", "{a241b299}"]
     # STAT_ANVIL_SNAPSHOT_TEMPLATE: dict[str, dict[str, dict[str, int | float]]] = {tier: {anvilType: {"supplyCount": 0, "selectCount": 0, "value": 0} for anvilType in VALID_TYPES[tier]} for tier in LoLRandomElementSequence.VALID_TIERS_STR} #NameError: name 'VALID_TYPES' is not defined
     STAT_ANVIL_SNAPSHOT_TEMPLATE: dict[str, dict[str, dict[str, int | float]]] = {}
@@ -2619,6 +2634,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
         初始化一个属性锻造器时间序列对象。<br>Initialize a `StatAnvilSequence` object.
         '''
         super().__init__()
+        self.counter_tier: dict[Optional[str], int] = {None: 0} | {key: 0 for key in self.VALID_TIERS_STR}
         self.counter_supply: dict[str, dict[str, dict[str, int | float]]] = copy.deepcopy(self.STAT_ANVIL_SNAPSHOT_TEMPLATE) #深复制防止修改模板常量字典（Deep copy avoids changing the template constant dictionary）
         self.counter_effective: dict[str, dict[str, dict[str, int | float]]] = copy.deepcopy(self.STAT_ANVIL_SNAPSHOT_TEMPLATE)
         self.snapshot() #在该类对象初始化时立即拍一次快照（Take the first snapshot right when an object of this class is initialized）
@@ -2940,7 +2956,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
             if silver_append_counter == 0:
                 silver_header: str = "白银阶" #存储白银阶属性锻造器区块的行首字符串（Store the line header string in the silver stat anvil block）
             elif silver_append_counter == 1:
-                supplied_anvil_count: int = sum(map(lambda x: x["supply_count"], anvil_block["Silver"].values())) // 3 #已选择的锻造器数量可能少1（The number of selected stat anvils may be one less）
+                supplied_anvil_count: int = self.sequence_tier[index]["Silver"] #已选择的锻造器数量可能少1（The number of selected stat anvils may be one less）
                 if supplied_anvil_count == 0:
                     silver_header: str = ""
                 else:
@@ -2982,7 +2998,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
             if gold_append_counter == 0:
                 gold_header: str = "黄金阶" #存储黄金阶属性锻造器区块的行首字符串（Store the line header string in the gold stat anvil block）
             elif gold_append_counter == 1:
-                supplied_anvil_count: int = sum(map(lambda x: x["supply_count"], anvil_block["Gold"].values())) // 3
+                supplied_anvil_count: int = self.sequence_tier[index]["Gold"]
                 if supplied_anvil_count == 0:
                     gold_header: str = ""
                 else:
@@ -3024,7 +3040,7 @@ class StatAnvilSequence(LoLRandomElementSequence):
             if prismatic_append_counter == 0:
                 prismatic_header: str = "棱彩阶" #存储棱彩阶属性锻造器区块的行首字符串（Store the line header string in the prismatic stat anvil block）
             elif prismatic_append_counter == 1:
-                supplied_anvil_count: int = sum(map(lambda x: x["supply_count"], anvil_block["Prismatic"].values())) // 3
+                supplied_anvil_count: int = self.sequence_tier[index]["Prismatic"]
                 if supplied_anvil_count == 0:
                     prismatic_header: str = ""
                 else:
