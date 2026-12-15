@@ -2601,8 +2601,8 @@ class StatAnvilSequence(LoLRandomElementSequence):
             "zh_CN": "碎片增幅碎片"
         },
         "UpgradeShards": {
-            "en_US": "Shardholder Value Shard",
-            "zh_CN": "碎片增幅碎片"
+            "en_US": "Shardholder Value Shard 2",
+            "zh_CN": "碎片增幅碎片2"
         },
         "ShardBladeAnvils": {
             "en_US": "Hone Shardblade",
@@ -2847,8 +2847,8 @@ class StatAnvilSequence(LoLRandomElementSequence):
         anvil_block: dict[str, dict[str, dict[str, Any]]] = {
             tier: {
                 anvilId: {
-                    "desc_zh": "法术穿透碎片" if anvilId == "MRPF" or anvilId == "MRPP" else self.ANVILTYPE_STRINGTABLE[anvilId]["zh_CN"], #这里期望使用游戏内显示的名称，所以对这两类属性锻造器进行特殊处理（Here I expect the name practically used in game is displayed, so special handling is performed for these two types of stat anvils）
-                    "desc_en": "Magic Penetration Shard" if anvilId == "MRPF" or anvilId == "MRPP" else self.ANVILTYPE_STRINGTABLE[anvilId]["en_US"],
+                    "desc_zh": "法术穿透碎片" if anvilId == "MRPF" or anvilId == "MRPP" else "碎片增幅碎片" if anvilId == "UpgradeShards" else self.ANVILTYPE_STRINGTABLE[anvilId]["zh_CN"], #这里期望使用游戏内显示的名称，所以对这三类属性锻造器进行特殊处理（Here I expect the name practically used in game is displayed, so special handling is performed for these three types of stat anvils）
+                    "desc_en": "Magic Penetration Shard" if anvilId == "MRPF" or anvilId == "MRPP" else "Shardholder Value Shard" if anvilId == "UpgradeShards" else self.ANVILTYPE_STRINGTABLE[anvilId]["en_US"],
                     "supply_count": counter[tier][anvilId]["supplyCount"],
                     "select_count": counter[tier][anvilId]["selectCount"]
                 } for anvilId in self.VALID_TYPES[tier]
